@@ -4,14 +4,14 @@
 - **Lineage:** `world-engine -> web-ingestor`
 - **Outcome:** Convert untrusted external HTML/text into strict data-only SanitizedDocument records with zero prompt-injection pass-through.
 - **Archetypes:** `tainted-ingestor`
-- **Capabilities (`needs`):** `http:read:external` (statically audited by `wld audit`)
-- **Trust Boundary:** `TAINTED_INPUT` — write/exec/secret capabilities mechanically barred.
+- **OS Sandbox Capabilities (`needs`):** `http:read:external` (enforced by `bwrap` kernel sandbox)
+- **Trust Boundary:** `TAINTED_INPUT` — read-only OS sandbox, zero host writes, zero secrets.
 
 ## Commands
-- Orient: `wld context web-ingestor --json` · `wld audit web-ingestor`
-- Verify: `wld verify <task_id> --role builder --agent-id <id> --fast` (laws/seams/lexicon/archetypes are locked).
+- Orient: `wld context web-ingestor --json` · `wld mutate web-ingestor`
+- Inner Loop: `wld verify <task_id> --fast` (executes inside `bwrap` OS sandbox; never edit `laws/` or `seams/` in a `src/` PR).
 
-## Mechanical Laws (Immutable to Builders)
+## Executable Laws
 - `ING-01` (semantics): SanitizedDocument strips all script tags and known prompt-injection override directives with 0 pass-through leaks.
 
 ## Archetype Physics

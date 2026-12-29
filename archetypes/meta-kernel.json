@@ -1,21 +1,20 @@
 {
-  "schema_version": "3.0",
+  "schema_version": "5.0",
   "archetype_id": "meta-kernel",
   "description": "Self-hosting physics kernel governing WORLD itself.",
   "default_zone": "A",
   "force_tainted_input": false,
   "required_law_classes": [
-    "state_machine",
     "semantics",
     "fault"
   ],
   "orientation_rules": [
-    "Every core bug or security bypass discovered MUST be compiled into laws/faults/ via `wld fault add` before fixing.",
-    "Kernel edits require `wld evolve check` exit 0 (FSM proofs + property fuzzing + AST audit + full fault suite).",
-    "Zero external runtime dependencies: pure Python 3 stdlib and plain text files only."
+    "Real enforcement lives in the OS kernel sandbox (`bwrap`) and base-branch CI overlay judge (`wld judge`), never prompt compliance.",
+    "Every core bug discovered MUST be captured with a real failing reproducer via `wld fault add --verify-fails-on`.",
+    "Zero external runtime dependencies: pure Python 3 stdlib and Git."
   ],
   "anti_vision_defaults": [
-    "Silent lockfile bypasses, unsigned/forged verdicts, or unverified upstream seam drift.",
-    "Low-ROI brittle prose policing that creates false-positive agent thrashing."
+    "Defendant-supplied judges, secret-bearing builder sandboxes, or vacuous pass-stub laws.",
+    "Racy file leases or global lexicon invalidation storms."
   ]
 }

@@ -1,5 +1,4 @@
-# Guide: High-ROI Semantic Precision & Lexicon
-Register 1 (`laws.invariants[].statement`, `tasks[].objective`) blocks ONLY high-ROI swarm failure modes:
-1. `ERR_LEXICON_SYNONYM`: Never use a `forbidden_synonym`; use the canonical term from `lexicon.json`.
-2. `ERR_UNFALSIFIABLE_WEASEL`: Replace vague modifiers (`smoothly`, `properly`, `robust`, bare `fast`) with measurable bounds or attach `human_taste_gate`. Quantified terms (`fast (<= 16 ms)`) pass automatically.
-Zero word-count caps, zero semicolon bans, zero passive-voice false positives.
+# Guide: Scoped Domain Vocabulary (`lexicon.json`)
+`lexicon.json` defines canonical domain terms and non-canonical synonyms.
+- Each World hashes ONLY its own `lexicon_refs[]` — adding a new term to root `lexicon.json` never invalidates unrelated Worlds.
+- Synonym & vague-word checks emit `WARN` lint by default (enable hard errors with `wld check --strict-lexicon`). Quantified thresholds (`fast (<= 16 ms)`) pass cleanly.

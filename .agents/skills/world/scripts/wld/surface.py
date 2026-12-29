@@ -1,4 +1,6 @@
-"""Exposure-only Human Projection Surface (HTML) with Proof Coverage Grades & Cost/Pass Ledger."""
+"""Exposure-only Human Projection Surface (HTML).
+Displays empirical law verdicts, mutation scores, OS sandbox status, frontier,
+Blind A/B taste gates, and cost-per-verified-pass ledger."""
 from __future__ import annotations
 
 import html
@@ -15,7 +17,8 @@ def generate_surface(root: Path, out_path: Path) -> Dict[str, Any]:
     worlds = discover_worlds(root)
     frontier = compute_frontier(root)
     chk = run_full_check(root, update_cache=False)
-    trust = run_trust_report(root)["worlds"]
+    tr_full = run_trust_report(root, with_mutation=False)
+    trust = tr_full["worlds"]
     rel_path = root / "memory" / "reliability.json"
     reliability = load_json(rel_path) if rel_path.exists() else {"lanes": []}
 
@@ -25,19 +28,20 @@ def generate_surface(root: Path, out_path: Path) -> Dict[str, Any]:
         imp = chk["impact"].get(wid, {}).get("status", "UNKNOWN")
         archs = ", ".join(w.get("archetypes", [])) or "—"
         tr = trust.get(wid, {})
-        grade = tr.get("grade", "G0_UNVERIFIED")
-        blind = "; ".join(tr.get("explicit_blind_spots", []))
+        mut = f"{tr['mutation_score']}%" if tr.get("mutation_score") is not None else "unmeasured"
+        blind = "; ".join(tr.get("explicit_blind_spots", [])) or "—"
         world_rows.append(
             f"<tr><td><code>{html.escape(wid)}</code></td>"
             f"<td><span class='badge z-{html.escape(w.get('zone','B'))}'>Zone {html.escape(w.get('zone','?'))}</span></td>"
-            f"<td><code>{html.escape(grade)}</code></td>"
+            f"<td><code>{html.escape(tr.get('laws_verdict','?'))} ({tr.get('laws_count',0)} laws)</code></td>"
+            f"<td><code>{html.escape(mut)}</code></td>"
             f"<td><code>{html.escape(archs)}</code></td>"
             f"<td>{html.escape(blind)}</td>"
             f"<td><span class='badge'>{html.escape(imp)}</span></td></tr>"
         )
 
     bucket_cards = []
-    for bname in ["READY", "ACTIVE", "AWAITING_VERIFY", "READY_TO_MERGE", "ESCALATED", "BLOCKED", "DONE"]:
+    for bname in ["READY", "ACTIVE", "REWRITE_RECOMMENDED", "STALE_NEEDS_REVERIFY", "AWAITING_JUDGE", "ESCALATED", "BLOCKED", "DONE"]:
         items = frontier["frontier"][bname]
         lis = "".join(
             f"<li><strong>{html.escape(i['task_id'])}</strong> · <code>{html.escape(i['world_id'])}</code> "
@@ -63,18 +67,17 @@ def generate_surface(root: Path, out_path: Path) -> Dict[str, Any]:
     taste_html = "".join(taste_cards) or "<p class='muted'>No active taste gates.</p>"
 
     lane_rows = "".join(
-        f"<tr><td>{html.escape(l['model'])}</td><td>{html.escape(l['harness'])}</td><td>{html.escape(l['role'])}</td>"
+        f"<tr><td>{html.escape(l['model'])}</td><td>{html.escape(l['harness'])}</td>"
         f"<td>{l['runs']}</td><td>{round(l['pass_rate']*100,1)}%</td>"
-        f"<td>{l.get('tokens_per_pass') or '—'}</td><td>{l.get('cost_per_pass_usd') if l.get('cost_per_pass_usd') is not None else '—'}</td>"
-        f"<td>{l['breaker_exploits_caught']}</td></tr>"
+        f"<td>{l.get('tokens_per_pass') or '—'}</td><td>{l.get('cost_per_pass_usd') if l.get('cost_per_pass_usd') is not None else '—'}</td></tr>"
         for l in reliability.get("lanes", [])
-    ) or "<tr><td colspan='8' class='muted'>No runs distilled yet. Run <code>wld distill</code>.</td></tr>"
+    ) or "<tr><td colspan='6' class='muted'>No runs distilled yet. Run <code>wld distill</code>.</td></tr>"
 
     html_doc = f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>WORLD v3 — Human Projection Surface</title>
+<title>WORLD v5 — Human Projection Surface</title>
 <style>
   :root {{ --bg:#0a0c10; --card:#121620; --border:#232b3d; --text:#e8edf7; --muted:#8c98b3; --accent:#5eead4; --zA:#f59e0b; --zB:#38bdf8; --err:#f87171; }}
   body {{ font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); margin:0; padding:24px 32px; line-height:1.5; }}
@@ -100,25 +103,25 @@ def generate_surface(root: Path, out_path: Path) -> Dict[str, Any]:
 </style>
 </head>
 <body>
-  <h1>WORLD v3 — Human Projection Surface</h1>
-  <div class="sub">Exposure-Only Boundary: Renders raw records, honest proof-coverage grades (G0–G4), and taste gates. Generated {utc_now()} · Check: {"OK" if chk["ok"] else f"{chk['errors']} ERRORS"} ({chk["warnings"]} warnings)</div>
+  <h1>WORLD v5 — Human Projection Surface</h1>
+  <div class="sub">OS Sandbox: <code>{html.escape(tr_full['sandbox_backend'])}</code> · Generated {utc_now()} · Check: {"OK" if chk["ok"] else f"{chk['errors']} ERRORS"} ({chk["warnings"]} lint warnings)</div>
 
-  <h2>1. Fractal Worlds & Honest Proof Coverage (G0–G4)</h2>
+  <h2>1. Fractal Worlds & Empirical Evidence</h2>
   <table>
-    <thead><tr><th>World ID</th><th>Zone</th><th>Proof Grade</th><th>Archetypes</th><th>Explicit Blind Spots (Not Proven)</th><th>State</th></tr></thead>
+    <thead><tr><th>World ID</th><th>Zone</th><th>Laws</th><th>Mutation Score</th><th>Archetypes</th><th>Explicit Blind Spots</th><th>State</th></tr></thead>
     <tbody>{"".join(world_rows)}</tbody>
   </table>
 
-  <h2>2. Frontier & Linear Obligations</h2>
+  <h2>2. Frontier & Atomic Linear Obligations</h2>
   <div class="grid">{"".join(bucket_cards)}</div>
 
   <h2>3. Human Taste Gates</h2>
   <div class="grid">{taste_html}</div>
   <pre id="taste-out"></pre>
 
-  <h2>4. Cost & Reliability Ledger (Model × Harness × Role)</h2>
+  <h2>4. Cost & Reliability Ledger (Model × Harness)</h2>
   <table>
-    <thead><tr><th>Model</th><th>Harness</th><th>Role</th><th>Runs</th><th>Pass Rate</th><th>Tokens/Pass</th><th>USD/Pass</th><th>Breaker Catches</th></tr></thead>
+    <thead><tr><th>Model</th><th>Harness</th><th>Runs</th><th>Pass Rate</th><th>Tokens/Pass</th><th>USD/Pass</th></tr></thead>
     <tbody>{lane_rows}</tbody>
   </table>
 

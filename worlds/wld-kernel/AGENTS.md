@@ -2,28 +2,26 @@
 # World: `wld-kernel` (Zone A)
 
 - **Lineage:** `world-engine -> wld-kernel`
-- **Outcome:** Guarantee cryptographically sound merge gating, live model-code bisimulation, static AST capability containment, and zero-false-positive semantic checks.
+- **Outcome:** Enforce OS kernel sandboxing, untamperable base-branch PR judging, atomic Git-ref leases, empirical AST mutation scoring, and disagreement mining.
 - **Archetypes:** `meta-kernel`
-- **Capabilities (`needs`):** `fs:readwrite:repo, exec:law_runner, clock:utc` (statically audited by `wld audit`)
+- **OS Sandbox Capabilities (`needs`):** `fs:readwrite:repo, exec:law_runner, clock:utc` (enforced by `bwrap` kernel sandbox)
 
 ## Commands
-- Orient: `wld context wld-kernel --json` · `wld audit wld-kernel`
-- Verify: `wld verify <task_id> --role builder --agent-id <id> --fast` (laws/seams/lexicon/archetypes are locked).
+- Orient: `wld context wld-kernel --json` · `wld mutate wld-kernel`
+- Inner Loop: `wld verify <task_id> --fast` (executes inside `bwrap` OS sandbox; never edit `laws/` or `seams/` in a `src/` PR).
 
-## Mechanical Laws (Immutable to Builders)
-- `KRN-01` (state_machine): Task lifecycle state machine never reaches MERGED with missing lockfile, tampered laws, invalid HMAC, stale upstream seam, self-verification, or open child obligations.
-- `KRN-02` (semantics): Semantic precision linter rejects forbidden synonyms and unquantified weasels across 500 randomized cases while accepting quantified thresholds.
-- `F-001` (fault): Clear technical invariants exceeding 25 words, using passive constructions, or containing quantified performance terms pass wld check with zero false positives.
-- `F-002` (fault): Deleting a World lockfile or forging an unsigned verifier Verdict JSON always causes wld gate to return REJECT.
-- `KRN-03` (semantics): Every live CLI verb and diagnostic code matches SKILL.md and offline guides with 0 drift errors.
+## Executable Laws
+- `KRN-01` (semantics): Semantic precision linter flags forbidden synonyms and unquantified weasels across 500 randomized cases while accepting quantified thresholds.
+- `KRN-02` (semantics): Every live CLI verb and diagnostic code matches SKILL.md and offline guides with 0 drift errors.
+- `F-001` (fault): Clear technical invariants exceeding 25 words, using passive constructions, or containing quantified performance terms pass linter with zero false positives.
 
 ## Archetype Physics
-- Every core bug or security bypass discovered MUST be compiled into laws/faults/ via `wld fault add` before fixing.
-- Kernel edits require `wld evolve check` exit 0 (FSM proofs + property fuzzing + AST audit + full fault suite).
-- Zero external runtime dependencies: pure Python 3 stdlib and plain text files only.
+- Real enforcement lives in the OS kernel sandbox (`bwrap`) and base-branch CI overlay judge (`wld judge`), never prompt compliance.
+- Every core bug discovered MUST be captured with a real failing reproducer via `wld fault add --verify-fails-on`.
+- Zero external runtime dependencies: pure Python 3 stdlib and Git.
 
 ## Refuses (Anti-Vision)
-- Any transition path permitting merge with missing lockfile, forged verdict, tampered laws, upstream seam drift, or leaked child obligations.
+- Any bypass letting builder code steal secrets, tamper with laws/src_paths, or win duplicate exclusive leases.
 - False-positive prose rules on unambiguous technical invariants.
-- Silent lockfile bypasses, unsigned/forged verdicts, or unverified upstream seam drift.
-- Low-ROI brittle prose policing that creates false-positive agent thrashing.
+- Defendant-supplied judges, secret-bearing builder sandboxes, or vacuous pass-stub laws.
+- Racy file leases or global lexicon invalidation storms.

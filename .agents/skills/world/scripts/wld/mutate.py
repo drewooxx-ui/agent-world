@@ -78,23 +78,39 @@ verdicts/*.tmp.json
 .DS_Store
 """
 
-STARTER_CI = """name: WORLD Physics CI
+STARTER_CI = """name: WORLD Base-Branch Judge CI
 on:
   pull_request:
   push:
     branches: [main]
 
 jobs:
-  world-check:
+  base-branch-judge:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Install bubblewrap OS sandbox
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+      - name: Checkout repository with full base history
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Verify World Physics
+      - name: Extract trusted `wld` judge from base branch (never PR checkout!)
+        run: |
+          BASE_REF="${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD' }}"
+          mkdir -p /tmp/wld-trusted
+          git archive "$BASE_REF" .agents/skills/world/scripts | tar -x -C /tmp/wld-trusted
+          mkdir -p "$HOME/.local/bin"
+          printf '#!/usr/bin/env bash\nexec python3 /tmp/wld-trusted/.agents/skills/world/scripts/wld.py "$@"\n' > "$HOME/.local/bin/wld"
+          chmod +x "$HOME/.local/bin/wld"
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+      - name: Run Untamperable Base-Branch Overlay Judge
+        if: github.event_name == 'pull_request'
+        run: wld judge --base-ref origin/${{ github.base_ref }} --require-sandbox
+      - name: Verify Structural Checks on Main
+        if: github.event_name == 'push'
         run: |
           wld derive --check
           wld check --no-cache
@@ -381,9 +397,10 @@ def add_task(
             return {"ok": False, "error": diag("ERR_TASK_UNKNOWN_DEP", "ERROR", dep, f"Dependency task '{dep}' not found.", "Check `wld frontier`.")}
 
     lex = load_json(root / "lexicon.json") if (root / "lexicon.json").exists() else {}
-    lint_errs = lint_semantic_precision(objective, f"task:{task_id}.objective", lex)
-    if lint_errs:
-        return {"ok": False, "errors": lint_errs}
+    lint_issues = lint_semantic_precision(objective, f"task:{task_id}.objective", lex)
+    hard_errs = [e for e in lint_issues if e["severity"] == "ERROR"]
+    if hard_errs:
+        return {"ok": False, "errors": hard_errs}
 
     tdata: Dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,

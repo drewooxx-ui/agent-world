@@ -4,13 +4,13 @@
 - **Lineage:** `world-engine -> billing`
 - **Outcome:** Guarantee zero-drift financial accounting across orders and refunds.
 - **Children:** `billing.refunds`
-- **Capabilities (`needs`):** `db:read:orders` (statically audited by `wld audit`)
+- **OS Sandbox Capabilities (`needs`):** `db:read:orders` (enforced by `bwrap` kernel sandbox)
 
 ## Commands
-- Orient: `wld context billing --json` · `wld audit billing`
-- Verify: `wld verify <task_id> --role builder --agent-id <id> --fast` (laws/seams/lexicon/archetypes are locked).
+- Orient: `wld context billing --json` · `wld mutate billing`
+- Inner Loop: `wld verify <task_id> --fast` (executes inside `bwrap` OS sandbox; never edit `laws/` or `seams/` in a `src/` PR).
 
-## Mechanical Laws (Immutable to Builders)
+## Executable Laws
 - `BIL-01` (semantics): Billing API seam schema enforces non-negative integer cents for NetPaidAmount.
 
 ## Refuses (Anti-Vision)

@@ -1,16 +1,16 @@
 {
-  "schema_version": "4.0",
+  "schema_version": "5.0",
   "world_id": "world-engine",
   "parent_id": null,
   "zone": "A",
   "tainted_input": false,
   "archetypes": [],
   "gravity": {
-    "outcome": "Provide a sovereign, self-hosting, cryptographically gated physics kernel for autonomous multi-agent swarms.",
+    "outcome": "Provide a sovereign, OS-sandboxed, base-branch-judged, mutation-scored physics kernel for autonomous multi-agent swarms.",
     "anti_vision": [
-      "Merging self-graded, forged, unlocked, or law-tampered AI work.",
-      "Paper-only models or capabilities that diverge from actual source code.",
-      "Low-ROI prose policing that wastes agent tokens without catching semantic bugs."
+      "Defendant-supplied verification judges or secret-bearing builder environments.",
+      "Vacuous tests that score 0% mutation kill rate.",
+      "Racy multi-agent leases or global invalidation storms."
     ],
     "references": [],
     "ambition_axes": [
@@ -31,10 +31,8 @@
     "test": {}
   },
   "fails": [
-    "ERR_UNLOCKED_WORLD",
-    "ERR_INVALID_LOCK_SIGNATURE",
-    "ERR_INVALID_VERDICT_SIGNATURE",
-    "ERR_UPSTREAM_SEAM_DRIFT",
+    "ERR_CONTRACT_MUTATION",
+    "ERR_MUT_LEASE_COLLISION",
     "ERR_TAINT_VIOLATION"
   ],
   "seams": {
@@ -49,7 +47,7 @@
     "verdict_type": "four_valued",
     "adversarial_breaker": {
       "enabled": true,
-      "mandate": "Attempt lock deletion, verdict forgery, AST effect escape, and upstream seam drift bypasses."
+      "mandate": "Attempt to merge broken code past the base-branch judge and OS sandbox."
     },
     "human_taste_gate": null
   },
@@ -57,7 +55,6 @@
     "wld-kernel",
     "billing",
     "media-engine",
-    "web-ingestor",
-    "wld-fast"
+    "web-ingestor"
   ]
 }

@@ -1,6 +1,6 @@
-# Guide: Self-Hosting Continuous Evolution & Bake-Offs
-- Capture bugs permanently: `wld fault add <world_id> --id F-XXX --statement "<invariant>"`.
-- Archive harness traces cleanly: `wld trace record <task_id> --component <7-way> --outcome FAIL --summary "..."`.
-- Run competitive implementation bake-offs: `wld bakeoff <world_id> --candidates dirA dirB dirC`.
-- Track cost-per-verified-pass: `wld distill`.
-- Gate meta-system edits: `wld evolve check`.
+# Guide: Self-Hosting Continuous Evolution
+1. Capture real bugs with failing reproducers: `wld fault add <world> --id F-XXX --script-file repro.py --verify-fails-on buggy_src/`.
+2. Measure law strength empirically: `wld mutate <world>`.
+3. Mine spec gaps from passing bakeoff candidates: `wld mine run` -> `wld mine resolve`.
+4. Track cost-per-verified-pass (`wld distill`) and archive raw traces (`wld trace record`).
+5. Gate all meta-system edits through `wld evolve check` and `wld ratchet --base-ref main`.

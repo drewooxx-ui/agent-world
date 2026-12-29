@@ -1,4 +1,5 @@
-"""Metaprogramming layer: compile World archetypes into drift-free AGENTS.md & inherited physics."""
+"""Metaprogramming layer: compile World archetypes into drift-free AGENTS.md files
+and ensure CLAUDE.md `@AGENTS.md` import bridge never silently drops context."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -80,23 +81,23 @@ def render_agents_md(world_id: str, worlds: Dict[str, Dict[str, Any]], archetype
     if w.get("seams", {}).get("consumes_worlds"):
         lines.append(f"- **Consumes:** `{', '.join(w['seams']['consumes_worlds'])}`")
     if w.get("needs"):
-        lines.append(f"- **Capabilities (`needs`):** `{', '.join(w['needs'])}` (statically audited by `wld audit`)")
+        lines.append(f"- **OS Sandbox Capabilities (`needs`):** `{', '.join(w['needs'])}` (enforced by `bwrap` kernel sandbox)")
     if eff["tainted_input"]:
-        lines.append("- **Trust Boundary:** `TAINTED_INPUT` — write/exec/secret capabilities mechanically barred.")
+        lines.append("- **Trust Boundary:** `TAINTED_INPUT` — read-only OS sandbox, zero host writes, zero secrets.")
 
     lines.append("")
     lines.append("## Commands")
     if is_root:
-        lines.append("- Orient: `wld frontier --json` · `wld check --json` · `wld trust-report --json`")
-        lines.append("- Dispatch: lock (`wld lock <world>`), lease (`wld lease`), launch workers with `cwd` inside target World; merge ONLY on `wld gate <task_id>` exit `0`.")
+        lines.append("- Orient: `wld map` · `wld frontier --json` · `wld check --json`")
+        lines.append("- Merge Authority: `wld judge --base-ref main` (base branch supplies laws, seams, and kernel; only PR `src/` is overlaid).")
     else:
-        lines.append(f"- Orient: `wld context {world_id} --json` · `wld audit {world_id}`")
-        lines.append("- Verify: `wld verify <task_id> --role builder --agent-id <id> --fast` (laws/seams/lexicon/archetypes are locked).")
+        lines.append(f"- Orient: `wld context {world_id} --json` · `wld mutate {world_id}`")
+        lines.append("- Inner Loop: `wld verify <task_id> --fast` (executes inside `bwrap` OS sandbox; never edit `laws/` or `seams/` in a `src/` PR).")
 
     invs = w.get("laws", {}).get("invariants", [])
     if invs:
         lines.append("")
-        lines.append("## Mechanical Laws (Immutable to Builders)")
+        lines.append("## Executable Laws")
         for inv in invs:
             lines.append(f"- `{inv['id']}` ({inv.get('class', 'law')}): {inv.get('statement', '')}")
 
@@ -129,11 +130,13 @@ def derive_worlds(root: Path, target_world: Optional[str] = None, check_only: bo
     updated: List[str] = []
     drifted: List[str] = []
     clean: List[str] = []
+    claude_bridges_fixed: List[str] = []
 
     for wid in targets:
         if wid not in worlds:
             continue
-        agents_path = worlds[wid]["path"] / "AGENTS.md"
+        wdir = worlds[wid]["path"]
+        agents_path = wdir / "AGENTS.md"
         expected = render_agents_md(wid, worlds, archetypes)
         current = agents_path.read_text(encoding="utf-8") if agents_path.exists() else ""
         if current != expected:
@@ -145,4 +148,23 @@ def derive_worlds(root: Path, target_world: Optional[str] = None, check_only: bo
         else:
             clean.append(wid)
 
-    return {"ok": len(drifted) == 0, "mode": "check" if check_only else "write", "updated": updated, "drifted": drifted, "clean": clean}
+        # Prevent silent context loss in Claude Code if a CLAUDE.md exists in this directory!
+        claude_md = wdir / "CLAUDE.md"
+        if claude_md.exists():
+            ctxt = claude_md.read_text(encoding="utf-8")
+            if "@AGENTS.md" not in ctxt:
+                if check_only:
+                    if wid not in drifted:
+                        drifted.append(f"{wid}:CLAUDE.md")
+                else:
+                    claude_md.write_text("@AGENTS.md\n\n" + ctxt, encoding="utf-8")
+                    claude_bridges_fixed.append(wid)
+
+    return {
+        "ok": len(drifted) == 0,
+        "mode": "check" if check_only else "write",
+        "updated": updated,
+        "drifted": drifted,
+        "clean": clean,
+        "claude_bridges_fixed": claude_bridges_fixed,
+    }
