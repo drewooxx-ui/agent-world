@@ -1,12 +1,11 @@
-"""Core IO, deterministic hashing, HMAC signing, diagnostics, and fractal World/Task discovery."""
+"""Core IO, deterministic hashing (with scoped lexicon & early-cutoff seam hashes),
+structured diagnostics, and fractal World/Task discovery."""
 from __future__ import annotations
 
 import collections
 import datetime as dt
 import hashlib
-import hmac
 import json
-import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
@@ -34,7 +33,9 @@ def load_json(path: Path) -> Any:
 
 def save_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -43,33 +44,6 @@ def sha256_bytes(data: bytes) -> str:
 
 def canonical_json_bytes(obj: Any) -> bytes:
     return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
-
-
-def resolve_gate_key(key_arg: Optional[str] = None, key_file: Optional[str] = None) -> Optional[str]:
-    """Resolve external HMAC gate secret (env WLD_GATE_KEY or external key file outside builder sandbox)."""
-    if key_arg:
-        return key_arg
-    if key_file:
-        p = Path(key_file)
-        if p.exists():
-            return p.read_text(encoding="utf-8").strip()
-    env_key = os.environ.get("WLD_GATE_KEY")
-    if env_key:
-        return env_key.strip()
-    return None
-
-
-def hmac_sign(payload: Dict[str, Any], secret: str) -> str:
-    body = {k: v for k, v in payload.items() if k != "hmac_sha256"}
-    return hmac.new(secret.encode("utf-8"), canonical_json_bytes(body), hashlib.sha256).hexdigest()
-
-
-def hmac_verify(payload: Dict[str, Any], secret: str) -> bool:
-    sig = payload.get("hmac_sha256")
-    if not isinstance(sig, str) or not sig:
-        return False
-    expected = hmac_sign(payload, secret)
-    return hmac.compare_digest(sig, expected)
 
 
 def hash_path_tree(paths: List[Path], root: Path) -> str:
@@ -183,20 +157,22 @@ def discover_tasks(root: Path) -> Dict[str, Dict[str, Any]]:
     return tasks
 
 
-def discover_verdicts(root: Path) -> Dict[str, Dict[str, Dict[str, Any]]]:
+def discover_verdicts(root: Path) -> Dict[str, Dict[str, Any]]:
+    """Returns latest recorded verdict per task_id (from verdicts/<task_id>.json)."""
     vdir = root / "verdicts"
-    out: Dict[str, Dict[str, Dict[str, Any]]] = collections.defaultdict(dict)
+    out: Dict[str, Dict[str, Any]] = {}
     if not vdir.exists():
         return out
     for vf in sorted(vdir.glob("*.json")):
+        if vf.name.endswith(".history.json"):
+            continue
         try:
             data = load_json(vf)
         except Exception:
             continue
         tid = data.get("task_id")
-        role = data.get("role")
-        if tid and role:
-            out[tid][role] = data
+        if tid:
+            out[tid] = data
     return out
 
 
@@ -225,27 +201,52 @@ def resolve_src_paths(root: Path, info: Dict[str, Any]) -> List[Path]:
     return [wdir / "src"]
 
 
-def _base_seams_hash(root: Path, info: Dict[str, Any]) -> str:
+def _canonical_seam_interface(wdir: Path, seams: Dict[str, Any]) -> Dict[str, Any]:
+    """Early-cutoff interface projection: strips doc-only fields (description/title)
+    from JSON Schemas so adding comments/docs never triggers downstream invalidation storms."""
+    def strip_docs(obj: Any) -> Any:
+        if isinstance(obj, dict):
+            return {k: strip_docs(v) for k, v in obj.items() if k not in ("description", "title", "$comment")}
+        if isinstance(obj, list):
+            return [strip_docs(x) for x in obj]
+        return obj
+
+    schemas: Dict[str, Any] = {}
+    for direction in ("inputs", "outputs"):
+        for rel in sorted(seams.get(direction, [])):
+            sp = wdir / rel
+            if sp.exists() and sp.suffix == ".json":
+                try:
+                    schemas[f"{direction}:{rel}"] = strip_docs(load_json(sp))
+                except Exception:
+                    schemas[f"{direction}:{rel}"] = sp.read_text(encoding="utf-8", errors="replace")
+    return {
+        "schemas": schemas,
+        "bindings": seams.get("bindings", []),
+        "consumes_worlds": sorted(seams.get("consumes_worlds", [])),
+    }
+
+
+def _scoped_lexicon_hash(root: Path, lex_refs: List[str]) -> str:
+    """Hash ONLY the canonical terms this World actually references — adding a new
+    unrelated term to root lexicon.json NEVER invalidates other Worlds."""
+    lpath = root / "lexicon.json"
+    if not lpath.exists() or not lex_refs:
+        return sha256_bytes(b"")
+    lex = load_json(lpath)
+    terms = lex.get("canonical_terms", {})
+    subset = {t: terms.get(t) for t in sorted(set(lex_refs))}
+    return sha256_bytes(canonical_json_bytes(subset))
+
+
+def compute_interface_hash(root: Path, info: Dict[str, Any]) -> str:
+    """Early-cutoff interface hash (excludes children[] and doc-only schema comments!)."""
     wdir: Path = info["path"]
     wdata = info["data"]
-    sig_payload = canonical_json_bytes({
-        "world_id": wdata.get("world_id"),
-        "parent_id": wdata.get("parent_id"),
-        "zone": wdata.get("zone"),
-        "tainted_input": bool(wdata.get("tainted_input", False)),
-        "archetypes": wdata.get("archetypes", []),
-        "seams": wdata.get("seams", {}),
-        "needs": wdata.get("needs", []),
-        "fails": wdata.get("fails", []),
-        "children": wdata.get("children", []),
-    })
-    seams_tree_hash = hash_path_tree([wdir / "seams"], root)
-    return sha256_bytes(sig_payload + seams_tree_hash.encode("utf-8"))
+    return sha256_bytes(canonical_json_bytes(_canonical_seam_interface(wdir, wdata.get("seams", {}))))
 
 
-def compute_upstream_seams_hash(root: Path, world_id: str, worlds: Dict[str, Dict[str, Any]]) -> str:
-    """Deterministic hash of every transitive consumed World's seams_hash.
-    Ensures upstream Seam mutations automatically invalidate downstream verdicts."""
+def compute_upstream_interface_hash(root: Path, world_id: str, worlds: Dict[str, Dict[str, Any]]) -> str:
     seen: Set[str] = set()
     stack = list(worlds[world_id]["data"].get("seams", {}).get("consumes_worlds", []))
     entries: List[str] = []
@@ -254,7 +255,7 @@ def compute_upstream_seams_hash(root: Path, world_id: str, worlds: Dict[str, Dic
         if dep in seen or dep not in worlds or dep == world_id:
             continue
         seen.add(dep)
-        entries.append(f"{dep}:{_base_seams_hash(root, worlds[dep])}")
+        entries.append(f"{dep}:{compute_interface_hash(root, worlds[dep])}")
         stack.extend(worlds[dep]["data"].get("seams", {}).get("consumes_worlds", []))
     entries.sort()
     return sha256_bytes("\n".join(entries).encode("utf-8"))
@@ -263,31 +264,45 @@ def compute_upstream_seams_hash(root: Path, world_id: str, worlds: Dict[str, Dic
 def compute_world_hashes(root: Path, info: Dict[str, Any], worlds: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, str]:
     wdir: Path = info["path"]
     wdata = info["data"]
-    lexicon_path = root / "lexicon.json"
 
-    seams_hash = _base_seams_hash(root, info)
+    interface_hash = compute_interface_hash(root, info)
+
+    # Full contract signature includes src_paths, needs, zone, tainted_input, archetypes
+    contract_payload = canonical_json_bytes({
+        "world_id": wdata.get("world_id"),
+        "parent_id": wdata.get("parent_id"),
+        "zone": wdata.get("zone"),
+        "tainted_input": bool(wdata.get("tainted_input", False)),
+        "archetypes": sorted(wdata.get("archetypes", [])),
+        "src_paths": wdata.get("src_paths", ["src"]),
+        "needs": sorted(wdata.get("needs", [])),
+        "fails": sorted(wdata.get("fails", [])),
+    })
+    seams_tree_hash = hash_path_tree([wdir / "seams"], root)
+    contract_hash = sha256_bytes(contract_payload + seams_tree_hash.encode("utf-8"))
 
     laws_payload = canonical_json_bytes({
         "laws": wdata.get("laws", {}),
         "oracle": wdata.get("oracle", {}),
     })
     laws_tree_hash = hash_path_tree([wdir / "laws"], root)
-    lex_hash = hash_path_tree([lexicon_path], root)
-    laws_hash = sha256_bytes(laws_payload + laws_tree_hash.encode("utf-8") + lex_hash.encode("utf-8"))
+    scoped_lex = _scoped_lexicon_hash(root, wdata.get("lexicon_refs", []))
+    laws_hash = sha256_bytes(laws_payload + laws_tree_hash.encode("utf-8") + scoped_lex.encode("utf-8"))
 
     src_hash = hash_path_tree(resolve_src_paths(root, info), root)
 
-    arch_paths = [root / "archetypes" / f"{aid}.json" for aid in wdata.get("archetypes", [])]
+    arch_paths = [root / "archetypes" / f"{aid}.json" for aid in sorted(wdata.get("archetypes", []))]
     arch_hash = hash_path_tree(arch_paths, root)
 
     all_worlds = worlds if worlds is not None else discover_worlds(root)
-    upstream_seams_hash = compute_upstream_seams_hash(root, info["world_id"], all_worlds) if info["world_id"] in all_worlds else sha256_bytes(b"")
+    upstream_interface_hash = compute_upstream_interface_hash(root, info["world_id"], all_worlds) if info["world_id"] in all_worlds else sha256_bytes(b"")
 
     return {
-        "seams_hash": seams_hash,
-        "upstream_seams_hash": upstream_seams_hash,
+        "interface_hash": interface_hash,
+        "upstream_interface_hash": upstream_interface_hash,
+        "contract_hash": contract_hash,
         "laws_hash": laws_hash,
         "src_hash": src_hash,
-        "lexicon_hash": lex_hash,
+        "scoped_lexicon_hash": scoped_lex,
         "archetypes_hash": arch_hash,
     }

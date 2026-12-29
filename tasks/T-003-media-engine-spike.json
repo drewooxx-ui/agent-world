@@ -5,7 +5,7 @@
   "lease": null,
   "mode": "SPIKE",
   "objective": "Verify content-addressed RenderFrame cache executes in <= 16 ms.",
-  "schema_version": "4.0",
+  "schema_version": "5.0",
   "status": "OPEN",
   "task_id": "T-003-media-engine-spike",
   "world_id": "media-engine"

@@ -4,13 +4,13 @@
 - **Lineage:** `world-engine -> media-engine`
 - **Outcome:** Render timeline frames at interactive speed with zero dropped frames and crisp motion easing.
 - **Archetypes:** `zone-b-engine`
-- **Capabilities (`needs`):** `fs:read:clips, clock:monotonic` (statically audited by `wld audit`)
+- **OS Sandbox Capabilities (`needs`):** `fs:read:clips, clock:monotonic` (enforced by `bwrap` kernel sandbox)
 
 ## Commands
-- Orient: `wld context media-engine --json` · `wld audit media-engine`
-- Verify: `wld verify <task_id> --role builder --agent-id <id> --fast` (laws/seams/lexicon/archetypes are locked).
+- Orient: `wld context media-engine --json` · `wld mutate media-engine`
+- Inner Loop: `wld verify <task_id> --fast` (executes inside `bwrap` OS sandbox; never edit `laws/` or `seams/` in a `src/` PR).
 
-## Mechanical Laws (Immutable to Builders)
+## Executable Laws
 - `MED-01` (semantics): Cached RenderFrame preparation completes fast (<= 16 ms) and invalidates on content hash change.
 
 ## Archetype Physics

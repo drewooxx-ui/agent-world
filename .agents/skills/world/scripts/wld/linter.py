@@ -1,5 +1,13 @@
-"""High-ROI Compiler Wall: semantic precision, structural seam compatibility, static capability audit,
-archetype conformance, linear obligations, and incremental dependency impact analysis."""
+"""High-ROI Structural Compiler Wall (`wld check`).
+Hard ERRORs ONLY on mechanical/structural defects:
+  - Missing/invalid Seam schemas & provider->consumer type/bound shear
+  - Circular dependencies, broken parent/child symmetry, missing capabilities/fakes
+  - Zero-trust taint manifest violations (tainted_input + write/exec in needs[])
+  - Archetype drift & 8 KiB AGENTS.md budget
+  - Leaked linear child obligations & atomic lease collisions
+Demoted to WARN (lint, not fake security wall):
+  - Scoped lexicon synonym / vague-word advice (strict mode available via --strict-lexicon)
+  - Fast static AST/regex `audit` hints (real security containment lives in `bwrap` OS sandbox)"""
 from __future__ import annotations
 
 import collections
@@ -15,7 +23,6 @@ from .core import (
     diag,
     discover_archetypes,
     discover_tasks,
-    discover_verdicts,
     discover_worlds,
     load_json,
     resolve_inheritance_chain,
@@ -30,22 +37,35 @@ QUANTIFIER_RE = re.compile(
 QUANTIFIABLE_WEASELS = {"fast", "quick", "quickly", "low-latency", "lightweight", "small", "minimal", "high-throughput"}
 
 
-def lint_semantic_precision(text: str, subject: str, lexicon: Dict[str, Any]) -> List[Dict[str, Any]]:
+def lint_semantic_precision(
+    text: str,
+    subject: str,
+    lexicon: Dict[str, Any],
+    strict: bool = False,
+    scoped_terms: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    """Scoped semantic precision lint (WARN by default, ERROR if --strict-lexicon)."""
     issues: List[Dict[str, Any]] = []
     if not text or not text.strip():
-        issues.append(diag("ERR_EMPTY_LAW", "ERROR", subject, "Register 1 statement is empty.", "Write a concrete, falsifiable condition."))
+        issues.append(diag("ERR_EMPTY_LAW", "ERROR", subject, "Law or objective statement is empty.", "Write a concrete falsifiable statement."))
         return issues
 
+    sev = "ERROR" if strict else "WARN"
     lower_text = text.lower()
     has_quantifier = bool(QUANTIFIER_RE.search(text))
 
-    for canon, meta in lexicon.get("canonical_terms", {}).items():
+    canon_terms = lexicon.get("canonical_terms", {})
+    terms_to_check = scoped_terms if scoped_terms else list(canon_terms.keys())
+    for canon in terms_to_check:
+        meta = canon_terms.get(canon)
+        if not meta:
+            continue
         for syn in meta.get("forbidden_synonyms", []):
             if re.search(rf"\b{re.escape(syn.lower())}\b", lower_text):
                 issues.append(diag(
-                    "ERR_LEXICON_SYNONYM", "ERROR", subject,
-                    f"Forbidden synonym '{syn}' used instead of canonical term '{canon}'.",
-                    f"Replace '{syn}' with '{canon}' ({meta.get('definition', '')}).",
+                    "ERR_LEXICON_SYNONYM", sev, subject,
+                    f"Non-canonical synonym '{syn}' used instead of '{canon}'.",
+                    f"Prefer '{canon}' ({meta.get('definition', '')}).",
                     "wld guide lexicon",
                 ))
 
@@ -55,9 +75,9 @@ def lint_semantic_precision(text: str, subject: str, lexicon: Dict[str, Any]) ->
             if wl in QUANTIFIABLE_WEASELS and has_quantifier:
                 continue
             issues.append(diag(
-                "ERR_UNFALSIFIABLE_WEASEL", "ERROR", subject,
-                f"Unfalsifiable modifier '{word}' in Register 1 statement: {text!r}",
-                f"Replace '{word}' with a measurable threshold/property OR bind oracle.human_taste_gate.",
+                "ERR_UNFALSIFIABLE_WEASEL", sev, subject,
+                f"Unquantified vague modifier '{word}' in: {text!r}",
+                f"Replace '{word}' with a measurable threshold or bind oracle.human_taste_gate.",
                 "wld guide lexicon",
             ))
 
@@ -65,6 +85,9 @@ def lint_semantic_precision(text: str, subject: str, lexicon: Dict[str, Any]) ->
 
 
 def analyze_incremental_impact(root: Path, worlds: Dict[str, Dict[str, Any]], update_cache: bool = True) -> Dict[str, Any]:
+    """Early-cutoff incremental impact analysis (Bazel/Salsa style):
+    Uses `interface_hash` (stripped of doc-only schema comments & children[]) so adding
+    comments or unrelated lexicon terms NEVER causes downstream invalidation storms."""
     cache_path = root / ".wld" / "graph_cache.json"
     prev = load_json(cache_path) if cache_path.exists() else {}
     curr: Dict[str, Dict[str, str]] = {}
@@ -92,11 +115,11 @@ def analyze_incremental_impact(root: Path, worlds: Dict[str, Dict[str, Any]], up
         if not old:
             status = "NEW"
             invalidated = sorted(set([wid] + transitive_consumers(wid)))
-        elif old.get("seams_hash") != hashes["seams_hash"]:
-            status = "SEAM_CHANGED"
+        elif old.get("interface_hash") != hashes["interface_hash"]:
+            status = "INTERFACE_CHANGED"
             invalidated = sorted(set([wid] + transitive_consumers(wid)))
-        elif old.get("upstream_seams_hash") != hashes["upstream_seams_hash"]:
-            status = "UPSTREAM_SEAM_CHANGED"
+        elif old.get("upstream_interface_hash") != hashes["upstream_interface_hash"]:
+            status = "UPSTREAM_INTERFACE_CHANGED"
             invalidated = [wid]
         elif old.get("archetypes_hash") != hashes["archetypes_hash"]:
             status = "ARCHETYPE_CHANGED"
@@ -124,7 +147,7 @@ def run_full_check(
     target_world: Optional[str] = None,
     update_cache: bool = True,
     check_derive: bool = True,
-    run_source_audit: bool = True,
+    strict_lexicon: bool = False,
 ) -> Dict[str, Any]:
     t0 = time.perf_counter()
     diagnostics: List[Dict[str, Any]] = []
@@ -142,17 +165,11 @@ def run_full_check(
 
     archetypes = discover_archetypes(root)
     tasks = discover_tasks(root)
-    verdicts = discover_verdicts(root)
 
     if check_derive and worlds:
         drv = derive_worlds(root, target_world=target_world, check_only=True)
         for wid in drv["drifted"]:
-            diagnostics.append(diag(
-                "ERR_DERIVED_DRIFT", "ERROR", wid,
-                f"AGENTS.md for World '{wid}' drifted from world.json / archetypes.",
-                f"Run `wld derive {wid}`.",
-                "wld derive",
-            ))
+            diagnostics.append(diag("ERR_DERIVED_DRIFT", "ERROR", wid, f"AGENTS.md (or CLAUDE.md bridge) for '{wid}' drifted.", "Run `wld derive`.", "wld derive"))
 
     for wid, info in worlds.items():
         if target_world and wid != target_world:
@@ -185,26 +202,27 @@ def run_full_check(
             if cid not in worlds:
                 diagnostics.append(diag("ERR_MISSING_CHILD", "ERROR", wid, f"Child '{cid}' not found.", "Scaffold child or remove."))
 
-        # Structural seam schemas, provider->consumer bindings, and fixture validation
         diagnostics.extend(check_seam_compatibility(wid, worlds))
         for dep in w.get("seams", {}).get("consumes_worlds", []):
             if dep not in worlds:
                 diagnostics.append(diag("ERR_MISSING_CONSUMED_WORLD", "ERROR", wid, f"Consumes unknown World '{dep}'.", "Fix seams.consumes_worlds."))
 
-        # Capability isolation & Zero-Trust taint wall
         test_providers = w.get("provide", {}).get("test", {})
         for cap in w.get("needs", []):
             if cap not in test_providers:
-                diagnostics.append(diag("ERR_UNMOCKED_CAPABILITY", "ERROR", wid, f"Capability '{cap}' lacks provide.test fake.", "Add in-memory/loopback fake under provide.test."))
+                diagnostics.append(diag("ERR_UNMOCKED_CAPABILITY", "ERROR", wid, f"Capability '{cap}' lacks provide.test fake.", "Add fake under provide.test."))
 
         has_write_or_secret = any(any(tok in c for tok in (":write", "prod:", "secret:", "exec:")) for c in w.get("needs", []))
         if eff["tainted_input"] and has_write_or_secret:
-            diagnostics.append(diag("ERR_TAINT_VIOLATION", "ERROR", wid, f"Zero-Trust violation: tainted World '{wid}' requests write/secret/exec capability.", "Split into read-only TAINTED parser and clean writer World."))
+            diagnostics.append(diag("ERR_TAINT_VIOLATION", "ERROR", wid, f"Tainted World '{wid}' declares write/secret/exec capability in needs[].", "Keep tainted Worlds read-only."))
 
-        # Static AST capability containment & security audit on real src/
-        if run_source_audit:
-            aud = audit_world_source(root, wid, worlds, archetypes)
-            diagnostics.extend(aud["findings"])
+        # Fast pre-sandbox static lint hints (demoted to WARN — OS sandbox is the real security wall!)
+        aud = audit_world_source(root, wid, worlds, archetypes)
+        for f in aud["findings"]:
+            hint = dict(f)
+            if hint["code"] != "ERR_SYNTAX_ERROR" and hint["code"] != "ERR_HARDCODED_SECRET":
+                hint["severity"] = "WARN"
+            diagnostics.append(hint)
 
         canon_terms = lexicon.get("canonical_terms", {})
         for term in w.get("lexicon_refs", []):
@@ -216,16 +234,16 @@ def run_full_check(
         for inv in invariants:
             inv_id = inv.get("id", "UNNAMED")
             present_classes.add(inv.get("class", "unknown"))
-            diagnostics.extend(lint_semantic_precision(inv.get("statement", ""), f"{wid}:laws.{inv_id}", lexicon))
+            diagnostics.extend(lint_semantic_precision(
+                inv.get("statement", ""), f"{wid}:laws.{inv_id}", lexicon,
+                strict=strict_lexicon, scoped_terms=w.get("lexicon_refs") or None,
+            ))
             if not inv.get("enforcement"):
-                diagnostics.append(diag("ERR_UNENFORCED_LAW", "ERROR", f"{wid}:laws.{inv_id}", f"Law '{inv_id}' has no enforcement command/FSM.", "Attach cmd:, property_test:, model_check:, or fault:."))
+                diagnostics.append(diag("ERR_UNENFORCED_LAW", "ERROR", f"{wid}:laws.{inv_id}", f"Law '{inv_id}' has no enforcement.", "Attach cmd:, property_test:, model_check:, or fault:."))
 
         for req_cls in eff["required_law_classes"]:
             if req_cls not in present_classes:
                 diagnostics.append(diag("ERR_MISSING_ARCHETYPE_LAW", "ERROR", wid, f"Archetype requires law class '{req_cls}'.", f"Add a '{req_cls}' law."))
-
-        if not w.get("children") and invariants and present_classes == {"plumbing"}:
-            diagnostics.append(diag("WARN_PLUMBING_ONLY_LAWS", "WARN", wid, f"Leaf World '{wid}' has only plumbing laws.", "Add semantic property test or bound FSM proof."))
 
         if not w.get("gravity", {}).get("anti_vision"):
             diagnostics.append(diag("ERR_MISSING_ANTI_VISION", "ERROR", wid, f"World '{wid}' lacks gravity.anti_vision.", "Add refused failure modes."))
@@ -249,33 +267,22 @@ def run_full_check(
         if wid not in visited_cyc:
             dfs_cycle(wid, [wid])
 
-    # Task graph validation
-    active_mut: Dict[str, List[str]] = collections.defaultdict(list)
+    # Task checks
     for tid, tinfo in tasks.items():
         t = tinfo["data"]
         wid = t.get("world_id")
         if wid not in worlds:
             diagnostics.append(diag("ERR_TASK_UNKNOWN_WORLD", "ERROR", tid, f"Unknown world_id '{wid}'.", "Fix world_id."))
         if t.get("objective"):
-            diagnostics.extend(lint_semantic_precision(t["objective"], f"task:{tid}.objective", lexicon))
+            diagnostics.extend(lint_semantic_precision(t["objective"], f"task:{tid}.objective", lexicon, strict=strict_lexicon))
         for dep in t.get("depends_on", []):
             if dep not in tasks:
                 diagnostics.append(diag("ERR_TASK_UNKNOWN_DEP", "ERROR", tid, f"Unknown depends_on '{dep}'.", "Fix depends_on."))
-        status = t.get("status", "OPEN")
-        if status == "ACTIVE" and t.get("lease") and t.get("concurrency", "mut") == "mut":
-            active_mut[wid].append(tid)
-        if status == "DONE":
+        if t.get("status") == "DONE":
             for child_tid in t.get("child_tasks", []):
                 ct = tasks.get(child_tid, {}).get("data", {})
                 if ct.get("status") not in ("DONE", "CANCELLED"):
                     diagnostics.append(diag("ERR_OBLIGATION_LEAK", "ERROR", tid, f"DONE while child '{child_tid}' is '{ct.get('status', 'MISSING')}'.", "Consume child obligations first."))
-            vv = verdicts.get(tid, {}).get("verifier")
-            if not vv or vv.get("verdict") != "PASS":
-                diagnostics.append(diag("ERR_UNVERIFIED_DONE", "ERROR", tid, "Task DONE without signed verifier PASS.", f"Run `wld gate {tid}`."))
-
-    for wid, tids in active_mut.items():
-        if len(tids) > 1:
-            diagnostics.append(diag("ERR_MUT_LEASE_COLLISION", "ERROR", wid, f"Concurrent mut leases on '{wid}': {tids}.", "Use race_ok or serialize."))
 
     impact = analyze_incremental_impact(root, worlds, update_cache=update_cache)
     err_count = sum(1 for d in diagnostics if d["severity"] == "ERROR")

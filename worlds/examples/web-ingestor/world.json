@@ -51,7 +51,7 @@
       "http:read:external": "seams/fake_fetcher.py:FakeExternalFetcher"
     }
   },
-  "schema_version": "4.0",
+  "schema_version": "5.0",
   "seams": {
     "consumes_worlds": [],
     "inputs": [

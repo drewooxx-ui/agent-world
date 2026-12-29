@@ -50,7 +50,7 @@
       "db:read:orders": "mem_orders_store"
     }
   },
-  "schema_version": "4.0",
+  "schema_version": "5.0",
   "seams": {
     "consumes_worlds": [],
     "inputs": [

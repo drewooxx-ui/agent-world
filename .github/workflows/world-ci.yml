@@ -1,30 +1,50 @@
-name: WORLD Physics CI
+name: WORLD Base-Branch Judge CI
 on:
   pull_request:
   push:
     branches: [main]
 
 jobs:
-  evolve-gate:
+  base-branch-judge:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Install and verify bubblewrap OS sandbox
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --ro-bind / / --unshare-net --clearenv -- /bin/true
+      - name: Checkout repository with base history
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install wld CLI
-        run: bash ./install.sh && echo "$HOME/.local/bin" >> $GITHUB_PATH
-      - name: Derive & Compiler Check
+      - name: Extract trusted wld judge from base branch (defendant NEVER supplies the judge)
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_REF="origin/${{ github.base_ref }}"
+          else
+            BASE_REF="HEAD"
+          fi
+          mkdir -p /tmp/wld-trusted
+          git archive "$BASE_REF" .agents/skills/world/scripts | tar -x -C /tmp/wld-trusted
+          mkdir -p "$HOME/.local/bin"
+          printf '#!/usr/bin/env bash\nexec python3 /tmp/wld-trusted/.agents/skills/world/scripts/wld.py "$@"\n' > "$HOME/.local/bin/wld"
+          chmod +x "$HOME/.local/bin/wld"
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+      - name: Judge PR (base-branch overlay + bubblewrap OS sandbox)
+        if: github.event_name == 'pull_request'
+        run: |
+          ALLOW_FLAG=""
+          if [[ "${{ contains(github.event.pull_request.labels.*.name, 'contract-change') }}" == "true" ]]; then
+            ALLOW_FLAG="--allow-contract-changes"
+          fi
+          wld judge --base-ref origin/${{ github.base_ref }} --require-sandbox $ALLOW_FLAG
+      - name: Full Self-Hosting Evolution Gate on Main
+        if: github.event_name == 'push'
         run: |
           wld derive --check
-          wld check --no-cache
           wld drift
-      - name: Full Self-Hosting Evolution Gate
-        run: wld evolve check
-      - name: Honest Trust Report
-        run: wld trust-report
-      - name: Monotonic Ratchet Check (PRs)
-        if: github.event_name == 'pull_request'
-        run: wld ratchet --base-ref origin/${{ github.base_ref }}
+          wld evolve check
+          wld trust-report

@@ -1,5 +1,7 @@
-"""Exhaustive BFS Finite-State Model Checker with Live Model-Implementation Bisimulation.
-Uses a pure recursive AST evaluator — zero dynamic `eval()` calls anywhere in the kernel."""
+"""Exhaustive BFS Model-Based Tester (zero `eval()` calls).
+Explores every reachable finite state, replays enabled transitions against real `src/`
+when a `binding` is configured, AND probes disabled/forbidden actions when the SUT
+implements `rejects_forbidden(action_name)` so code cannot silently permit what the model forbids."""
 from __future__ import annotations
 
 import ast
@@ -115,7 +117,6 @@ def _load_binding_factory(fsm_path: Path, binding: Dict[str, Any]):
         mod_path = (fsm_path.parent / mod_rel).resolve()
     if not mod_path.exists():
         raise FileNotFoundError(f"FSM binding module not found: {mod_rel}")
-
     if str(world_dir) not in sys.path:
         sys.path.insert(0, str(world_dir))
     spec = importlib.util.spec_from_file_location(f"wld_fsm_bind_{mod_path.stem}_{abs(hash(str(mod_path)))}", str(mod_path))
@@ -143,7 +144,7 @@ def run_fsm_modelcheck(fsm_path: Path, check_binding: bool = True) -> Dict[str, 
             factory = _load_binding_factory(fsm_path, binding)
             bound_mode = True
         except Exception as exc:
-            return {"name": name, "file": str(fsm_path), "bound_to_src": False, "verdict": "FAIL", "proof_status": "BINDING_LOAD_ERROR", "error": str(exc)}
+            return {"name": name, "file": str(fsm_path), "bound_to_src": False, "verdict": "FAIL", "status": "BINDING_LOAD_ERROR", "error": str(exc)}
 
     def freeze(st: Dict[str, Any]) -> str:
         return json.dumps(st, sort_keys=True)
@@ -157,12 +158,17 @@ def run_fsm_modelcheck(fsm_path: Path, check_binding: bool = True) -> Dict[str, 
                 return {"type": "FORBIDDEN_STATE_REACHED", "id": forb["id"], "expr": forb["expr"], "description": forb.get("description", "")}
         return None
 
-    def replay_against_sut(action_names: List[str], expected_state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def replay_against_sut(action_names: List[str], expected_state: Dict[str, Any], disabled_actions: List[str]) -> Optional[Dict[str, Any]]:
         sut = factory(dict(initial))
         try:
             for act_name in action_names:
                 sut.apply(act_name)
             observed = sut.observe()
+            # Probe disabled/forbidden actions if SUT exposes rejects_forbidden()
+            if hasattr(sut, "rejects_forbidden"):
+                for da in disabled_actions:
+                    if not sut.rejects_forbidden(da):
+                        return {"type": "FORBIDDEN_ACTION_PERMITTED", "action": da, "at_trace": action_names}
         finally:
             if hasattr(sut, "close"):
                 sut.close()
@@ -180,47 +186,23 @@ def run_fsm_modelcheck(fsm_path: Path, check_binding: bool = True) -> Dict[str, 
     queue = collections.deque([(initial, [])])
     transitions_checked = 0
     sut_replays = 0
+    forbidden_probes = 0
     max_depth = 0
 
     init_viol = check_state(initial)
     if init_viol:
-        return {
-            "name": name, "file": str(fsm_path), "bound_to_src": bound_mode,
-            "verdict": "FAIL", "proof_status": "COUNTEREXAMPLE_FOUND", "violation": init_viol,
-            "steps_to_failure": 0, "counterexample_trace": [], "failing_state": initial,
-            "states_explored": 1, "transitions_checked": 0, "sut_replays": 0,
-            "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
-        }
-
-    if bound_mode:
-        sut_replays += 1
-        div = replay_against_sut([], initial)
-        if div:
-            return {
-                "name": name, "file": str(fsm_path), "bound_to_src": True,
-                "verdict": "FAIL", "proof_status": "IMPLEMENTATION_DIVERGENCE", "violation": div,
-                "steps_to_failure": 0, "counterexample_trace": [], "failing_state": initial,
-                "states_explored": 1, "transitions_checked": 0, "sut_replays": sut_replays,
-                "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
-            }
+        return {"name": name, "file": str(fsm_path), "bound_to_src": bound_mode, "verdict": "FAIL", "status": "COUNTEREXAMPLE_FOUND", "violation": init_viol, "steps_to_failure": 0, "counterexample_trace": [], "states_explored": 1, "transitions_checked": 0, "sut_replays": 0, "duration_ms": round((time.perf_counter() - t0) * 1000, 2)}
 
     while queue:
         if len(visited) >= max_states:
-            return {
-                "name": name, "file": str(fsm_path), "bound_to_src": bound_mode,
-                "verdict": "INCONCLUSIVE", "proof_status": "STATE_LIMIT_REACHED",
-                "states_explored": len(visited), "transitions_checked": transitions_checked,
-                "sut_replays": sut_replays, "max_depth": max_depth, "max_states": max_states,
-                "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
-            }
+            return {"name": name, "file": str(fsm_path), "bound_to_src": bound_mode, "verdict": "INCONCLUSIVE", "status": "STATE_LIMIT_REACHED", "states_explored": len(visited), "transitions_checked": transitions_checked, "sut_replays": sut_replays, "duration_ms": round((time.perf_counter() - t0) * 1000, 2)}
 
         state, trace = queue.popleft()
-        if len(trace) > max_depth:
-            max_depth = len(trace)
+        max_depth = max(max_depth, len(trace))
 
+        disabled_here = [a["name"] for a in actions if not bool(safe_eval_state_expr(a.get("guard", "True"), state))]
         for act in actions:
-            guard = act.get("guard", "True")
-            if not bool(safe_eval_state_expr(guard, state)):
+            if not bool(safe_eval_state_expr(act.get("guard", "True"), state)):
                 continue
             transitions_checked += 1
             nxt = dict(state)
@@ -230,31 +212,17 @@ def run_fsm_modelcheck(fsm_path: Path, check_binding: bool = True) -> Dict[str, 
             new_trace = trace + [{"action": act["name"], "resulting_state": nxt}]
             viol = check_state(nxt)
             if viol:
-                return {
-                    "name": name, "file": str(fsm_path), "bound_to_src": bound_mode,
-                    "verdict": "FAIL", "proof_status": "COUNTEREXAMPLE_FOUND", "violation": viol,
-                    "steps_to_failure": len(new_trace), "initial_state": initial,
-                    "counterexample_trace": new_trace, "failing_state": nxt,
-                    "states_explored": len(visited), "transitions_checked": transitions_checked,
-                    "sut_replays": sut_replays, "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
-                }
+                return {"name": name, "file": str(fsm_path), "bound_to_src": bound_mode, "verdict": "FAIL", "status": "COUNTEREXAMPLE_FOUND", "violation": viol, "steps_to_failure": len(new_trace), "counterexample_trace": new_trace, "states_explored": len(visited), "transitions_checked": transitions_checked, "sut_replays": sut_replays, "duration_ms": round((time.perf_counter() - t0) * 1000, 2)}
 
             key = freeze(nxt)
             is_new = key not in visited
-            # Replay EVERY newly discovered state (or every transition if replay_all_transitions is true)
-            should_replay = bound_mode and (binding.get("replay_all_transitions", False) or is_new)
-            if should_replay:
+            if bound_mode and (binding.get("replay_all_transitions", True) or is_new):
                 sut_replays += 1
-                div = replay_against_sut([s["action"] for s in new_trace], nxt)
+                disabled_next = [a["name"] for a in actions if not bool(safe_eval_state_expr(a.get("guard", "True"), nxt))]
+                forbidden_probes += len(disabled_next)
+                div = replay_against_sut([s["action"] for s in new_trace], nxt, disabled_next)
                 if div:
-                    return {
-                        "name": name, "file": str(fsm_path), "bound_to_src": True,
-                        "verdict": "FAIL", "proof_status": "IMPLEMENTATION_DIVERGENCE", "violation": div,
-                        "steps_to_failure": len(new_trace), "initial_state": initial,
-                        "counterexample_trace": new_trace, "failing_state": nxt,
-                        "states_explored": len(visited), "transitions_checked": transitions_checked,
-                        "sut_replays": sut_replays, "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
-                    }
+                    return {"name": name, "file": str(fsm_path), "bound_to_src": True, "verdict": "FAIL", "status": div["type"], "violation": div, "steps_to_failure": len(new_trace), "counterexample_trace": new_trace, "states_explored": len(visited), "transitions_checked": transitions_checked, "sut_replays": sut_replays, "duration_ms": round((time.perf_counter() - t0) * 1000, 2)}
 
             if is_new:
                 visited.add(key)
@@ -265,10 +233,11 @@ def run_fsm_modelcheck(fsm_path: Path, check_binding: bool = True) -> Dict[str, 
         "file": str(fsm_path),
         "bound_to_src": bound_mode,
         "verdict": "PASS",
-        "proof_status": "BISIMILAR_PROVED" if bound_mode else "PROVED_ABSTRACT_ONLY",
+        "status": "MODEL_TESTED_WITH_SRC" if bound_mode else "MODEL_ONLY_ABSTRACT",
         "states_explored": len(visited),
         "transitions_checked": transitions_checked,
         "sut_replays": sut_replays,
+        "forbidden_probes": forbidden_probes,
         "max_depth": max_depth,
         "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
     }

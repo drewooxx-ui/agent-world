@@ -2,14 +2,14 @@
 # World: `world-engine` (Zone A · Root Orchestrator)
 
 - **Lineage:** `world-engine`
-- **Outcome:** Provide a sovereign, self-hosting, cryptographically gated physics kernel for autonomous multi-agent swarms.
-- **Children:** `wld-kernel, billing, media-engine, web-ingestor, wld-fast`
+- **Outcome:** Provide a sovereign, OS-sandboxed, base-branch-judged, mutation-scored physics kernel for autonomous multi-agent swarms.
+- **Children:** `wld-kernel, billing, media-engine, web-ingestor`
 
 ## Commands
-- Orient: `wld frontier --json` · `wld check --json` · `wld trust-report --json`
-- Dispatch: lock (`wld lock <world>`), lease (`wld lease`), launch workers with `cwd` inside target World; merge ONLY on `wld gate <task_id>` exit `0`.
+- Orient: `wld map` · `wld frontier --json` · `wld check --json`
+- Merge Authority: `wld judge --base-ref main` (base branch supplies laws, seams, and kernel; only PR `src/` is overlaid).
 
 ## Refuses (Anti-Vision)
-- Merging self-graded, forged, unlocked, or law-tampered AI work.
-- Paper-only models or capabilities that diverge from actual source code.
-- Low-ROI prose policing that wastes agent tokens without catching semantic bugs.
+- Defendant-supplied verification judges or secret-bearing builder environments.
+- Vacuous tests that score 0% mutation kill rate.
+- Racy multi-agent leases or global invalidation storms.

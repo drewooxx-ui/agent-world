@@ -1,3 +1,3 @@
-"""WORLD Engine Physics Kernel (v4.0.0) — Zero-dependency Python stdlib package."""
-VERSION = "4.0.0"
-SCHEMA_VERSION = "4.0"
+"""WORLD Engine Physics Kernel (v5.0.0) — OS-Sandboxed, Base-Branch Judged, Mutation-Scored."""
+VERSION = "5.0.0"
+SCHEMA_VERSION = "5.0"

@@ -10,7 +10,7 @@
   "lease": null,
   "mode": "HILL_CLIMB",
   "objective": "Reduce end-to-end 55-clip RenderFrame batch latency by 10x.",
-  "schema_version": "4.0",
+  "schema_version": "5.0",
   "status": "OPEN",
   "task_id": "T-004-media-engine-hillclimb",
   "world_id": "media-engine"

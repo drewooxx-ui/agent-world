@@ -5,7 +5,7 @@
   "lease": null,
   "mode": "BUILD",
   "objective": "Verify RefundLedger settlement achieves Grade G4 live bisimulation and NetPaidAmount cap.",
-  "schema_version": "4.0",
+  "schema_version": "5.0",
   "status": "OPEN",
   "task_id": "T-002-billing-refunds-build",
   "world_id": "billing.refunds"

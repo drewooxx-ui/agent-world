@@ -62,7 +62,7 @@
       "fs:read:clips": "mem_clips"
     }
   },
-  "schema_version": "4.0",
+  "schema_version": "5.0",
   "seams": {
     "consumes_worlds": [],
     "inputs": [

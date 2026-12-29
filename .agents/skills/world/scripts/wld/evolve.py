@@ -1,5 +1,5 @@
-"""Self-Evolution, Competitive Bake-Off Engine, Honest Proof-Coverage Trust Report,
-Fault Capture, Trace Archiving, Cost-per-Pass Distillation, and Schema Migrations."""
+"""Self-Evolution, Sandboxed Bake-Off Engine, Empirical Trust Report (Mutation Scores),
+Failing-Repro Fault Capture, Trace Archiving, Cost-per-Pass Distillation & Schema Migrations."""
 from __future__ import annotations
 
 import shutil
@@ -12,18 +12,42 @@ from typing import Any, Dict, List, Optional
 
 from .archetypes import derive_worlds
 from .audit import audit_world_source
-from .drift import run_drift_check
 from .core import diag, discover_archetypes, discover_tasks, discover_verdicts, discover_worlds, load_json, save_json, utc_now
-from .gate import run_world_laws
+from .drift import run_drift_check
+from .judge import run_world_laws
 from .linter import run_full_check
+from .mutate_laws import run_mutation_test
+from .sandbox import detect_sandbox_backend, run_sandboxed_shell
 
 HARNESS_COMPONENTS = ["agents_md", "skill_doc", "archetype", "law_sensor", "lexicon", "cli_physics", "task_routing"]
 
 
-def add_fault_law(root: Path, world_id: str, fault_id: str, statement: str, repro_cmd: Optional[str] = None) -> Dict[str, Any]:
+def add_fault_law(
+    root: Path,
+    world_id: str,
+    fault_id: str,
+    statement: str,
+    repro_cmd: Optional[str] = None,
+    script_file: Optional[str] = None,
+    verify_fails_on: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Capture a discovered bug as a permanent fault law.
+    Refuses vacuous stubs: requires either `--cmd` or `--script-file`.
+    If `--verify-fails-on <buggy_src_dir>` is provided, mechanically proves the new
+    fault law FAILS on the buggy source before accepting it."""
     worlds = discover_worlds(root)
     if world_id not in worlds:
-        return {"ok": False, "error": diag("ERR_UNKNOWN_WORLD", "ERROR", world_id, f"World '{world_id}' not found.", "Check world_id.")}
+        return {"ok": False, "error": diag("ERR_UNKNOWN_WORLD", "ERROR", world_id, f"World '{world_id}' not found.", "Check `wld map`.")}
+    if not repro_cmd and not script_file:
+        return {
+            "ok": False,
+            "error": diag(
+                "ERR_VACUOUS_FAULT_REFUSED", "ERROR", fault_id,
+                "Refusing to create a vacuous stub fault law without a real reproducer.",
+                "Provide `--cmd '<repro command>'` or `--script-file path/to/repro.py` (optionally with `--verify-fails-on <buggy_src_dir>`).",
+            ),
+        }
+
     winfo = worlds[world_id]
     wdir: Path = winfo["path"]
     wdata = winfo["data"]
@@ -31,21 +55,59 @@ def add_fault_law(root: Path, world_id: str, fault_id: str, statement: str, repr
         return {"ok": False, "error": diag("ERR_DUPLICATE_FAULT_ID", "ERROR", fault_id, f"Fault '{fault_id}' already exists.", "Pick a unique id.")}
 
     fault_rel: Optional[str] = None
-    if repro_cmd:
-        enforcement = f"fault:{repro_cmd}"
-    else:
+    if script_file:
+        sp = Path(script_file).resolve()
+        if not sp.exists():
+            return {"ok": False, "error": diag("ERR_MISSING_REPRO_SCRIPT", "ERROR", script_file, f"Repro script '{script_file}' not found.", "Provide an existing script.")}
         fault_rel = f"laws/faults/{fault_id.lower().replace(' ', '_')}.py"
         fpath = wdir / fault_rel
         fpath.parent.mkdir(parents=True, exist_ok=True)
-        fpath.write_text(f'"""Permanent regression fault {fault_id}: {statement}"""\nprint("{fault_id} PASS")\n', encoding="utf-8")
+        shutil.copy2(sp, fpath)
         enforcement = f"fault:python {fault_rel}"
+        test_cmd = f"python {fault_rel}"
+    else:
+        enforcement = f"fault:{repro_cmd}"
+        test_cmd = str(repro_cmd)
+
+    repro_verified = False
+    if verify_fails_on:
+        buggy_dir = Path(verify_fails_on).resolve()
+        if not buggy_dir.exists():
+            return {"ok": False, "error": diag("ERR_MISSING_BUGGY_SRC", "ERROR", verify_fails_on, "Buggy source directory not found.", "Pass valid `--verify-fails-on`.")}
+        tmp = Path(tempfile.mkdtemp(prefix="wld-repro-"))
+        try:
+            iso = tmp / "repo"
+            shutil.copytree(root, iso, ignore=shutil.ignore_patterns(".wld", ".git", "verdicts", "traces", "__pycache__"))
+            iso_wdir = (iso / winfo["rel_path"]) if winfo["rel_path"] != "." else iso
+            iso_src = iso_wdir / "src"
+            if iso_src.exists():
+                shutil.rmtree(iso_src)
+            shutil.copytree(buggy_dir, iso_src)
+            if fault_rel:
+                (iso_wdir / fault_rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(wdir / fault_rel, iso_wdir / fault_rel)
+            sres = run_sandboxed_shell(test_cmd, cwd=iso_wdir, needs=wdata.get("needs", []), tainted_input=bool(wdata.get("tainted_input", False)))
+            if sres["verdict"] != "FAIL":
+                if fault_rel and (wdir / fault_rel).exists():
+                    (wdir / fault_rel).unlink()
+                return {
+                    "ok": False,
+                    "error": diag(
+                        "ERR_REPRO_DID_NOT_FAIL", "ERROR", fault_id,
+                        f"Fault law '{fault_id}' returned {sres['verdict']} on buggy source '{verify_fails_on}' (expected FAIL).",
+                        "Tighten the fault test so it actually catches the bug before registering.",
+                    ),
+                }
+            repro_verified = True
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     wdata.setdefault("laws", {}).setdefault("invariants", []).append({
-        "id": fault_id, "statement": statement, "enforcement": enforcement, "class": "fault", "added_at": utc_now(),
+        "id": fault_id, "statement": statement, "enforcement": enforcement, "class": "fault", "repro_verified": repro_verified, "added_at": utc_now(),
     })
     save_json(winfo["file"], wdata)
     derive_worlds(root, target_world=world_id, check_only=False)
-    return {"ok": True, "world_id": world_id, "fault_id": fault_id, "enforcement": enforcement, "fault_file": fault_rel}
+    return {"ok": True, "world_id": world_id, "fault_id": fault_id, "enforcement": enforcement, "fault_file": fault_rel, "repro_verified": repro_verified}
 
 
 def record_trace(root: Path, task_id: str, component: str, outcome: str, summary: str, artifact_ref: str = "") -> Dict[str, Any]:
@@ -55,7 +117,7 @@ def record_trace(root: Path, task_id: str, component: str, outcome: str, summary
     tdir.mkdir(parents=True, exist_ok=True)
     ts = utc_now().replace(":", "-")
     tfile = tdir / f"{ts}.{component}.json"
-    rec = {"schema_version": "4.0", "task_id": task_id, "component": component, "outcome": outcome, "summary": summary, "artifact_ref": artifact_ref, "recorded_at": utc_now()}
+    rec = {"schema_version": "5.0", "task_id": task_id, "component": component, "outcome": outcome, "summary": summary, "artifact_ref": artifact_ref, "recorded_at": utc_now()}
     save_json(tfile, rec)
     return {"ok": True, "trace_file": str(tfile.relative_to(root)), "trace": rec}
 
@@ -63,30 +125,25 @@ def record_trace(root: Path, task_id: str, component: str, outcome: str, summary
 def run_distill(root: Path) -> Dict[str, Any]:
     verdicts = discover_verdicts(root)
     stats: Dict[str, Dict[str, Any]] = {}
-    for _tid, roles in verdicts.items():
-        for role, v in roles.items():
-            key = f"{v.get('model', 'unknown')}::{v.get('harness', 'unknown')}::{role}"
-            rec = stats.setdefault(key, {
-                "model": v.get("model", "unknown"), "harness": v.get("harness", "unknown"), "role": role,
-                "runs": 0, "pass": 0, "fail": 0, "inconclusive": 0, "tamper_attempts": 0,
-                "breaker_exploits_caught": 0, "total_tokens": 0, "total_cost_usd": 0.0, "_total_ms": 0.0,
-            })
-            rec["runs"] += 1
-            vd = v.get("verdict")
-            if vd == "PASS":
-                rec["pass"] += 1
-            elif vd == "FAIL":
-                rec["fail"] += 1
-            else:
-                rec["inconclusive"] += 1
-            if v.get("tamper_errors"):
-                rec["tamper_attempts"] += 1
-            br = v.get("breaker_report") or {}
-            rec["breaker_exploits_caught"] += int(br.get("exploits_found", 0))
-            tel = v.get("telemetry") or {}
-            rec["total_tokens"] += int(tel.get("tokens_in", 0)) + int(tel.get("tokens_out", 0))
-            rec["total_cost_usd"] += float(tel.get("cost_usd", 0.0))
-            rec["_total_ms"] += float(v.get("duration_ms", 0.0))
+    for _tid, v in verdicts.items():
+        key = f"{v.get('model', 'unknown')}::{v.get('harness', 'unknown')}"
+        rec = stats.setdefault(key, {
+            "model": v.get("model", "unknown"), "harness": v.get("harness", "unknown"),
+            "runs": 0, "pass": 0, "fail": 0, "inconclusive": 0,
+            "total_tokens": 0, "total_cost_usd": 0.0, "_total_ms": 0.0,
+        })
+        rec["runs"] += 1
+        vd = v.get("verdict")
+        if vd == "PASS":
+            rec["pass"] += 1
+        elif vd == "FAIL":
+            rec["fail"] += 1
+        else:
+            rec["inconclusive"] += 1
+        tel = v.get("telemetry") or {}
+        rec["total_tokens"] += int(tel.get("tokens_in", 0)) + int(tel.get("tokens_out", 0))
+        rec["total_cost_usd"] += float(tel.get("cost_usd", 0.0))
+        rec["_total_ms"] += float(v.get("duration_ms", 0.0))
 
     lanes = []
     for rec in stats.values():
@@ -101,7 +158,7 @@ def run_distill(root: Path) -> Dict[str, Any]:
         lanes.append(rec)
 
     reliability_path = root / "memory" / "reliability.json"
-    existing = load_json(reliability_path) if reliability_path.exists() else {"schema_version": "4.0"}
+    existing = load_json(reliability_path) if reliability_path.exists() else {"schema_version": "5.0"}
     existing["updated_at"] = utc_now()
     existing["lanes"] = sorted(lanes, key=lambda x: (-x["pass_rate"], x["cost_per_pass_usd"] or 999.0))
     save_json(reliability_path, existing)
@@ -120,72 +177,64 @@ def run_distill(root: Path) -> Dict[str, Any]:
     return {"ok": True, "reliability_file": str(reliability_path.relative_to(root)), "lanes_compiled": len(lanes), "trace_clusters": clusters}
 
 
-def run_trust_report(root: Path) -> Dict[str, Any]:
-    """Anti-delusion Proof Coverage & Honest Blind-Spot Report across every World.
-    Classifies Worlds from G0_UNVERIFIED up to G4_BISIMILAR_PROVED and explicitly lists
-    what is NOT yet proven."""
+def run_trust_report(root: Path, with_mutation: bool = False, max_mutants: int = 15) -> Dict[str, Any]:
     worlds = discover_worlds(root)
     archetypes = discover_archetypes(root)
+    backend = detect_sandbox_backend()
     report: Dict[str, Any] = {}
 
     for wid, winfo in sorted(worlds.items()):
         w = winfo["data"]
         aud = audit_world_source(root, wid, worlds, archetypes)
-        verdict, checks = run_world_laws(root, winfo, fast=False)
-
+        verdict, checks = run_world_laws(root, winfo, worlds=worlds, fast=False, use_cache=True)
         invs = w.get("laws", {}).get("invariants", [])
-        classes = {inv.get("class") for inv in invs}
         fsm_checks = [c for c in checks if c.get("kind") == "model_check"]
-        any_bisimilar = any(c.get("proof_status") == "BISIMILAR_PROVED" for c in fsm_checks)
-        any_abstract_fsm = any(c.get("proof_status") == "PROVED_ABSTRACT_ONLY" for c in fsm_checks)
+        fsm_bound = any(c.get("status") == "MODEL_TESTED_WITH_SRC" for c in fsm_checks)
+
+        mut_score: Optional[float] = None
+        mut_killed = 0
+        mut_total = 0
+        if with_mutation and invs and verdict == "PASS" and aud["loc"] > 0 and wid != "wld-kernel":
+            mres = run_mutation_test(root, wid, max_mutants=max_mutants)
+            if mres.get("ok"):
+                mut_score = mres.get("mutation_score")
+                mut_killed = mres.get("mutants_killed", 0)
+                mut_total = mres.get("mutants_total", 0)
 
         blind_spots: List[str] = []
         if not invs:
-            grade = "G0_UNVERIFIED"
-            blind_spots.append("No executable laws declared on this World (orchestration container or unverified).")
-        elif verdict != "PASS" or not aud["ok"]:
-            grade = "G0_FAILED"
-            if verdict != "PASS":
-                blind_spots.append(f"One or more laws returned {verdict}.")
-            if not aud["ok"]:
-                blind_spots.append(f"Static AST capability audit found {aud['errors']} error(s).")
-        elif any_bisimilar:
-            grade = "G4_BISIMILAR_PROVED"
-            blind_spots.append("Proved for modeled FSM actions & Python AST boundary; unmodeled concurrency/OS faults outside FSM actions are not proved.")
-        elif any_abstract_fsm:
-            grade = "G3_ABSTRACT_MODEL_PROVED"
-            blind_spots.append("FSM model is abstract only — NOT bound to real src/ implementation yet (bind via fsm.binding to reach G4).")
-        elif "semantics" in classes or "fault" in classes:
-            grade = "G2_BEHAVIORAL_AUDITED"
-            if w.get("zone") == "A" and not w.get("children"):
-                blind_spots.append("Zone A leaf lacks exhaustive finite-state proof.")
-            blind_spots.append("Sampled/behavioral tests do not exhaustively prove all state transitions.")
-        else:
-            grade = "G1_PLUMBING_ONLY"
-            blind_spots.append("Only plumbing checks exist; semantic behavior is unproven.")
+            blind_spots.append("No executable laws declared (container World or unverified).")
+        if backend != "bwrap":
+            blind_spots.append("OS kernel sandbox (bubblewrap) inactive in this environment.")
+        if mut_score is None and invs and aud["loc"] > 0:
+            blind_spots.append("Mutation score not yet measured (run `wld mutate <world>` or `wld trust-report --with-mutation`).")
+        elif mut_score is not None and mut_score < 80.0:
+            blind_spots.append(f"Low mutation score ({mut_score}%): laws missed surviving mutants.")
+        if w.get("zone") == "A" and not w.get("children") and not fsm_bound:
+            blind_spots.append("Zone A leaf has no source-bound model-based state test.")
 
         report[wid] = {
             "zone": w.get("zone"),
-            "grade": grade,
             "laws_verdict": verdict,
             "laws_count": len(invs),
-            "ast_audit_ok": aud["ok"],
+            "sandbox_backend": backend,
+            "model_tested_with_src": fsm_bound,
+            "mutation_score": mut_score,
+            "mutants_killed": mut_killed,
+            "mutants_total": mut_total,
+            "lint_warnings": aud["errors"] + aud["warnings"],
             "loc": aud["loc"],
             "max_complexity": aud["max_cyclomatic_complexity"],
             "explicit_blind_spots": blind_spots,
         }
 
-    return {"ok": True, "generated_at": utc_now(), "worlds": report}
+    return {"ok": True, "generated_at": utc_now(), "sandbox_backend": backend, "worlds": report}
 
 
-def run_bakeoff(root: Path, world_id: str, candidate_dirs: List[str]) -> Dict[str, Any]:
-    """Deterministic Competitive Bake-Off (`wld bakeoff`):
-    Evaluates N competing `src/` candidate directories against the EXACT SAME frozen
-    World `laws/`, `seams/`, and static AST capability audit in isolated temp workspaces.
-    Ranks passing candidates by wall-clock speed, complexity, and LOC."""
+def run_bakeoff(root: Path, world_id: str, candidate_dirs: List[str], require_sandbox: bool = False) -> Dict[str, Any]:
     worlds = discover_worlds(root)
     if world_id not in worlds:
-        return {"ok": False, "error": diag("ERR_UNKNOWN_WORLD", "ERROR", world_id, f"World '{world_id}' not found.", "Check world_id.")}
+        return {"ok": False, "error": diag("ERR_UNKNOWN_WORLD", "ERROR", world_id, f"World '{world_id}' not found.", "Check `wld map`.")}
     wrel = worlds[world_id]["rel_path"]
     results: List[Dict[str, Any]] = []
 
@@ -197,7 +246,7 @@ def run_bakeoff(root: Path, world_id: str, candidate_dirs: List[str]) -> Dict[st
         tmp = Path(tempfile.mkdtemp(prefix="wld-bakeoff-"))
         try:
             iso = tmp / "repo"
-            shutil.copytree(root, iso, ignore=shutil.ignore_patterns(".wld", "verdicts", "traces", "__pycache__"))
+            shutil.copytree(root, iso, ignore=shutil.ignore_patterns(".wld", ".git", "verdicts", "traces", "__pycache__"))
             target_src = (iso / wrel / "src") if wrel != "." else (iso / "src")
             if target_src.exists():
                 shutil.rmtree(target_src)
@@ -207,41 +256,40 @@ def run_bakeoff(root: Path, world_id: str, candidate_dirs: List[str]) -> Dict[st
             iso_archs = discover_archetypes(iso)
             t0 = time.perf_counter()
             aud = audit_world_source(iso, world_id, iso_worlds, iso_archs)
-            verdict, checks = run_world_laws(iso, iso_worlds[world_id], fast=False)
+            verdict, checks = run_world_laws(iso, iso_worlds[world_id], worlds=iso_worlds, fast=False, use_cache=False, require_sandbox=require_sandbox)
             elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
-            passed = (verdict == "PASS") and aud["ok"]
+            hard_secret = any(f["code"] == "ERR_HARDCODED_SECRET" for f in aud["findings"])
+            passed = (verdict == "PASS") and (not hard_secret)
 
             results.append({
                 "candidate": cpath.name,
                 "path": str(cpath),
                 "ok": passed,
                 "laws_verdict": verdict,
-                "ast_audit_ok": aud["ok"],
-                "ast_errors": aud["errors"],
+                "lint_warnings": aud["errors"] + aud["warnings"],
                 "duration_ms": elapsed_ms,
                 "loc": aud["loc"],
                 "max_complexity": aud["max_cyclomatic_complexity"],
-                "checks_summary": [{"id": c["id"], "verdict": c["verdict"], "proof_status": c.get("proof_status")} for c in checks],
+                "checks_summary": [{"id": c["id"], "verdict": c["verdict"]} for c in checks],
             })
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
     passing = [r for r in results if r.get("ok")]
-    passing.sort(key=lambda r: (r["duration_ms"], r["max_complexity"], r["loc"]))
+    passing.sort(key=lambda r: (r["duration_ms"], r["lint_warnings"], r["max_complexity"], r["loc"]))
     failing = [r for r in results if not r.get("ok")]
-    ranked = passing + failing
     return {
         "ok": len(passing) > 0,
         "world_id": world_id,
         "winner": passing[0]["candidate"] if passing else None,
         "candidates_evaluated": len(results),
-        "ranked": ranked,
+        "ranked": passing + failing,
     }
 
 
 def run_evolve_check(root: Path, run_tests: bool = True, update_baseline: bool = False) -> Dict[str, Any]:
     t0 = time.perf_counter()
-    chk = run_full_check(root, update_cache=False, check_derive=True, run_source_audit=True)
+    chk = run_full_check(root, update_cache=False, check_derive=True)
     drift = run_drift_check(root)
     worlds = discover_worlds(root)
 
@@ -249,7 +297,7 @@ def run_evolve_check(root: Path, run_tests: bool = True, update_baseline: bool =
     laws_passed = 0
     laws_failed = 0
     for wid, winfo in sorted(worlds.items()):
-        verdict, checks = run_world_laws(root, winfo, fast=False)
+        verdict, checks = run_world_laws(root, winfo, worlds=worlds, fast=False, use_cache=False)
         world_law_runs[wid] = {"verdict": verdict, "checks_count": len(checks), "checks": checks}
         for c in checks:
             if c.get("verdict") == "PASS":
@@ -263,10 +311,10 @@ def run_evolve_check(root: Path, run_tests: bool = True, update_baseline: bool =
     if run_tests and tests_dir.exists() and list(tests_dir.glob("test_*.py")):
         proc = subprocess.run(
             [sys.executable, "-m", "unittest", "discover", "-s", str(tests_dir), "-p", "test_*.py"],
-            cwd=str(root), capture_output=True, text=True, timeout=120,
+            cwd=str(root), capture_output=True, text=True, timeout=180,
         )
         unit_ok = proc.returncode == 0
-        unit_test_res = {"ok": unit_ok, "exit_code": proc.returncode, "stderr_tail": proc.stderr[-1000:]}
+        unit_test_res = {"ok": unit_ok, "exit_code": proc.returncode, "stderr_tail": proc.stderr[-1200:]}
 
     ok = chk["ok"] and drift["ok"] and laws_failed == 0 and unit_ok
     duration_ms = round((time.perf_counter() - t0) * 1000, 2)
@@ -283,7 +331,9 @@ def run_evolve_check(root: Path, run_tests: bool = True, update_baseline: bool =
     return {
         "ok": ok and len(regressions) == 0,
         "gate": "ACCEPT_EVOLUTION" if (ok and len(regressions) == 0) else "REJECT_EVOLUTION",
-        "check_ok": chk["ok"], "check_errors": chk["errors"], "drift_ok": drift["ok"], "drift_errors": drift["errors"],
+        "check_ok": chk["ok"], "check_errors": chk["errors"],
+        "drift_ok": drift["ok"], "drift_errors": drift["errors"],
+        "sandbox_backend": detect_sandbox_backend(),
         "laws_passed": laws_passed, "laws_failed": laws_failed,
         "unit_tests": unit_test_res, "regressions": regressions,
         "world_laws": world_law_runs, "duration_ms": duration_ms,
@@ -295,8 +345,8 @@ def run_migrate(root: Path) -> Dict[str, Any]:
     for _wid, info in discover_worlds(root).items():
         w = info["data"]
         changed = False
-        if w.get("schema_version") != "4.0":
-            w["schema_version"] = "4.0"
+        if w.get("schema_version") != "5.0":
+            w["schema_version"] = "5.0"
             changed = True
         if "archetypes" not in w:
             w["archetypes"] = []
@@ -309,8 +359,8 @@ def run_migrate(root: Path) -> Dict[str, Any]:
             migrated.append(info["rel_path"] + "/world.json")
     for _tid, tinfo in discover_tasks(root).items():
         t = tinfo["data"]
-        if t.get("schema_version") != "4.0":
-            t["schema_version"] = "4.0"
+        if t.get("schema_version") != "5.0":
+            t["schema_version"] = "5.0"
             save_json(tinfo["file"], t)
             migrated.append(tinfo["rel_path"])
     return {"ok": True, "migrated_files": migrated}
