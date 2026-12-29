@@ -1,5 +1,5 @@
 {
-  "schema_version": "3.0",
+  "schema_version": "4.0",
   "world_id": "wld-kernel",
   "parent_id": "world-engine",
   "zone": "A",
@@ -84,6 +84,12 @@
         "statement": "Deleting a World lockfile or forging an unsigned verifier Verdict JSON always causes wld gate to return REJECT.",
         "enforcement": "fault:python laws/faults/f-002-no-lock-delete-or-forgery.py",
         "class": "fault"
+      },
+      {
+        "id": "KRN-03",
+        "statement": "Every live CLI verb and diagnostic code matches SKILL.md and offline guides with 0 drift errors.",
+        "enforcement": "cmd:python laws/check_skill_drift.py",
+        "class": "semantics"
       }
     ]
   },

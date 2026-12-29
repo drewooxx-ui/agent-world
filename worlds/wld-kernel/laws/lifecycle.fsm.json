@@ -1,5 +1,5 @@
 {
-  "name": "WorldEngineV3LifecycleSafety",
+  "name": "WorldEngineV4LiveKernelBisimulation",
   "max_states": 50000,
   "initial_state": {
     "task_status": "OPEN",
@@ -130,5 +130,24 @@
       "description": "Merged with open child obligation",
       "expr": "merged and (open_children > 0)"
     }
-  ]
+  ],
+  "binding": {
+    "module": "laws/fsm_binding.py",
+    "factory": "create_sut",
+    "replay_all_transitions": false,
+    "observe_keys": [
+      "task_status",
+      "locked",
+      "lock_deleted",
+      "laws_tampered",
+      "upstream_seam_drifted",
+      "src_version",
+      "verified_version",
+      "verifier_hmac_valid",
+      "verifier_is_independent",
+      "breaker_passed",
+      "open_children",
+      "merged"
+    ]
+  }
 }

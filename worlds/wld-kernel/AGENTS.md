@@ -15,6 +15,7 @@
 - `KRN-02` (semantics): Semantic precision linter rejects forbidden synonyms and unquantified weasels across 500 randomized cases while accepting quantified thresholds.
 - `F-001` (fault): Clear technical invariants exceeding 25 words, using passive constructions, or containing quantified performance terms pass wld check with zero false positives.
 - `F-002` (fault): Deleting a World lockfile or forging an unsigned verifier Verdict JSON always causes wld gate to return REJECT.
+- `KRN-03` (semantics): Every live CLI verb and diagnostic code matches SKILL.md and offline guides with 0 drift errors.
 
 ## Archetype Physics
 - Every core bug or security bypass discovered MUST be compiled into laws/faults/ via `wld fault add` before fixing.

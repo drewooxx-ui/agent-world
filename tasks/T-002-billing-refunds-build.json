@@ -1,12 +1,12 @@
 {
-  "schema_version": "3.0",
-  "task_id": "T-002-billing-refunds-build",
-  "world_id": "billing.refunds",
-  "mode": "BUILD",
-  "concurrency": "mut",
-  "status": "OPEN",
-  "objective": "Verify RefundLedger settlement achieves Grade G4 live bisimulation and NetPaidAmount cap.",
-  "depends_on": [],
   "child_tasks": [],
-  "lease": null
+  "concurrency": "mut",
+  "depends_on": [],
+  "lease": null,
+  "mode": "BUILD",
+  "objective": "Verify RefundLedger settlement achieves Grade G4 live bisimulation and NetPaidAmount cap.",
+  "schema_version": "4.0",
+  "status": "OPEN",
+  "task_id": "T-002-billing-refunds-build",
+  "world_id": "billing.refunds"
 }

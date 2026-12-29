@@ -1,21 +1,31 @@
 {
-  "schema_version": "3.0",
-  "world_id": "web-ingestor",
-  "parent_id": "world-engine",
-  "zone": "B",
-  "tainted_input": true,
   "archetypes": [
     "tainted-ingestor"
   ],
+  "children": [],
+  "fails": [
+    "ERR_INJECTION_DETECTED",
+    "ERR_SCHEMA_REJECTED"
+  ],
   "gravity": {
-    "outcome": "Convert untrusted external HTML/text into strict data-only SanitizedDocument records with zero prompt-injection pass-through.",
-    "anti_vision": [
-      "Forwarding script tags or instruction-override directives into downstream agent contexts."
-    ],
-    "references": [],
     "ambition_axes": [
       "depth",
       "speed"
+    ],
+    "anti_vision": [
+      "Forwarding script tags or instruction-override directives into downstream agent contexts."
+    ],
+    "outcome": "Convert untrusted external HTML/text into strict data-only SanitizedDocument records with zero prompt-injection pass-through.",
+    "references": []
+  },
+  "laws": {
+    "invariants": [
+      {
+        "class": "semantics",
+        "enforcement": "cmd:python laws/test_sanitizer.py",
+        "id": "ING-01",
+        "statement": "SanitizedDocument strips all script tags and known prompt-injection override directives with 0 pass-through leaks."
+      }
     ]
   },
   "lexicon_refs": [
@@ -24,6 +34,15 @@
   "needs": [
     "http:read:external"
   ],
+  "oracle": {
+    "adversarial_breaker": {
+      "enabled": true,
+      "mandate": "Attempt obfuscated HTML script and system-prompt override injections."
+    },
+    "human_taste_gate": null,
+    "verdict_type": "four_valued"
+  },
+  "parent_id": "world-engine",
   "provide": {
     "prod": {
       "http:read:external": "isolated_readonly_fetcher"
@@ -32,36 +51,17 @@
       "http:read:external": "seams/fake_fetcher.py:FakeExternalFetcher"
     }
   },
-  "fails": [
-    "ERR_INJECTION_DETECTED",
-    "ERR_SCHEMA_REJECTED"
-  ],
+  "schema_version": "4.0",
   "seams": {
+    "consumes_worlds": [],
     "inputs": [
       "seams/raw_page.schema.json"
     ],
     "outputs": [
       "seams/sanitized_doc.schema.json"
-    ],
-    "consumes_worlds": []
-  },
-  "laws": {
-    "invariants": [
-      {
-        "id": "ING-01",
-        "statement": "SanitizedDocument strips all script tags and known prompt-injection override directives with 0 pass-through leaks.",
-        "enforcement": "cmd:python laws/test_sanitizer.py",
-        "class": "semantics"
-      }
     ]
   },
-  "oracle": {
-    "verdict_type": "four_valued",
-    "adversarial_breaker": {
-      "enabled": true,
-      "mandate": "Attempt obfuscated HTML script and system-prompt override injections."
-    },
-    "human_taste_gate": null
-  },
-  "children": []
+  "tainted_input": true,
+  "world_id": "web-ingestor",
+  "zone": "B"
 }

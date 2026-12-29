@@ -26,6 +26,33 @@ from .fsm import run_fsm_modelcheck
 from .linter import run_full_check
 
 
+
+def _update_fail_streak(root: Path, task_id: str, verdict: str, role: str) -> Dict[str, Any]:
+    """Three-Round Stop-Patching Breaker: tracks consecutive FAIL rounds per task."""
+    hpath = root / "verdicts" / f"{task_id}.history.json"
+    hist = load_json(hpath) if hpath.exists() else {"task_id": task_id, "consecutive_fails": 0, "total_runs": 0, "events": []}
+    hist["total_runs"] = int(hist.get("total_runs", 0)) + 1
+    if verdict == "FAIL":
+        hist["consecutive_fails"] = int(hist.get("consecutive_fails", 0)) + 1
+    elif verdict == "PASS":
+        hist["consecutive_fails"] = 0
+    hist.setdefault("events", []).append({"timestamp": utc_now(), "role": role, "verdict": verdict})
+    hist["events"] = hist["events"][-20:]
+    hist["rewrite_recommended"] = hist["consecutive_fails"] >= 3
+    save_json(hpath, hist)
+    return hist
+
+
+def get_fail_streak(root: Path, task_id: str) -> int:
+    hpath = root / "verdicts" / f"{task_id}.history.json"
+    if not hpath.exists():
+        return 0
+    try:
+        return int(load_json(hpath).get("consecutive_fails", 0))
+    except Exception:
+        return 0
+
+
 def _git_head_sha(root: Path) -> Optional[str]:
     try:
         p = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(root), capture_output=True, text=True, timeout=5)
@@ -62,7 +89,7 @@ def lock_world(root: Path, world_id: str, gate_key: Optional[str] = None) -> Dic
     hashes = compute_world_hashes(root, worlds[world_id], worlds=worlds)
     secret = resolve_gate_key(gate_key)
     lock_data: Dict[str, Any] = {
-        "schema_version": "3.0",
+        "schema_version": "4.0",
         "world_id": world_id,
         "locked_at": utc_now(),
         "git_head": _git_head_sha(root),
@@ -221,7 +248,7 @@ def run_verify(
 
     if not clean_lock:
         verdict_obj: Dict[str, Any] = {
-            "schema_version": "3.0",
+            "schema_version": "4.0",
             "task_id": task_id, "world_id": wid, "role": role,
             "agent_id": agent_id, "session_id": session_id, "model": model, "harness": harness,
             "timestamp": utc_now(), "verdict": "FAIL", "tamper_errors": tamper_errs, "checks": [],
@@ -232,7 +259,11 @@ def run_verify(
         if secret:
             verdict_obj["hmac_sha256"] = hmac_sign(verdict_obj, secret)
         save_json(root / "verdicts" / f"{task_id}.{role}.json", verdict_obj)
-        return {"ok": False, **verdict_obj}
+        streak = _update_fail_streak(root, task_id, "FAIL", role)
+        out = {"ok": False, **verdict_obj, "consecutive_fails": streak["consecutive_fails"], "rewrite_recommended": streak["rewrite_recommended"]}
+        if streak["rewrite_recommended"]:
+            out["patch_entropy_alert"] = diag("ERR_PATCH_ENTROPY_LIMIT", "ERROR", task_id, f"Task '{task_id}' hit {streak['consecutive_fails']} consecutive FAIL rounds (>=3).", "Stop patching! Delete src/ and regenerate cleanly or launch a `wld bakeoff`.")
+        return out
 
     final_verdict, checks_results = run_world_laws(root, winfo, fast=fast)
 
@@ -249,7 +280,7 @@ def run_verify(
         }
 
     verdict_obj = {
-        "schema_version": "3.0",
+        "schema_version": "4.0",
         "task_id": task_id, "world_id": wid, "role": role,
         "agent_id": agent_id, "session_id": session_id, "model": model, "harness": harness,
         "timestamp": utc_now(), "verdict": final_verdict,
@@ -261,7 +292,11 @@ def run_verify(
     if secret:
         verdict_obj["hmac_sha256"] = hmac_sign(verdict_obj, secret)
     save_json(root / "verdicts" / f"{task_id}.{role}.json", verdict_obj)
-    return {"ok": final_verdict == "PASS", **verdict_obj}
+    streak = _update_fail_streak(root, task_id, final_verdict, role)
+    out = {"ok": final_verdict == "PASS", **verdict_obj, "consecutive_fails": streak["consecutive_fails"], "rewrite_recommended": streak["rewrite_recommended"]}
+    if streak["rewrite_recommended"]:
+        out["patch_entropy_alert"] = diag("ERR_PATCH_ENTROPY_LIMIT", "ERROR", task_id, f"Task '{task_id}' hit {streak['consecutive_fails']} consecutive FAIL rounds (>=3).", "Stop patching! Delete src/ and regenerate cleanly or launch a `wld bakeoff`.")
+    return out
 
 
 def run_gate(

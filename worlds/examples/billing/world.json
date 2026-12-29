@@ -1,18 +1,29 @@
 {
-  "schema_version": "3.0",
-  "world_id": "billing",
-  "parent_id": "world-engine",
-  "zone": "A",
-  "tainted_input": false,
   "archetypes": [],
+  "children": [
+    "billing.refunds"
+  ],
+  "fails": [
+    "ERR_ORDER_NOT_FOUND"
+  ],
   "gravity": {
-    "outcome": "Guarantee zero-drift financial accounting across orders and refunds.",
+    "ambition_axes": [
+      "depth"
+    ],
     "anti_vision": [
       "Floating-point rounding drift in currency ledgers."
     ],
-    "references": [],
-    "ambition_axes": [
-      "depth"
+    "outcome": "Guarantee zero-drift financial accounting across orders and refunds.",
+    "references": []
+  },
+  "laws": {
+    "invariants": [
+      {
+        "class": "semantics",
+        "enforcement": "cmd:python laws/check_billing_seams.py",
+        "id": "BIL-01",
+        "statement": "Billing API seam schema enforces non-negative integer cents for NetPaidAmount."
+      }
     ]
   },
   "lexicon_refs": [
@@ -22,6 +33,15 @@
   "needs": [
     "db:read:orders"
   ],
+  "oracle": {
+    "adversarial_breaker": {
+      "enabled": true,
+      "mandate": "Reject floats and negative cents."
+    },
+    "human_taste_gate": null,
+    "verdict_type": "four_valued"
+  },
+  "parent_id": "world-engine",
   "provide": {
     "prod": {
       "db:read:orders": "postgres_orders_ro"
@@ -30,37 +50,17 @@
       "db:read:orders": "mem_orders_store"
     }
   },
-  "fails": [
-    "ERR_ORDER_NOT_FOUND"
-  ],
+  "schema_version": "4.0",
   "seams": {
+    "consumes_worlds": [],
     "inputs": [
       "seams/billing-api.schema.json"
     ],
     "outputs": [
       "seams/billing-api.schema.json"
-    ],
-    "consumes_worlds": []
-  },
-  "laws": {
-    "invariants": [
-      {
-        "id": "BIL-01",
-        "statement": "Billing API seam schema enforces non-negative integer cents for NetPaidAmount.",
-        "enforcement": "cmd:python laws/check_billing_seams.py",
-        "class": "semantics"
-      }
     ]
   },
-  "oracle": {
-    "verdict_type": "four_valued",
-    "adversarial_breaker": {
-      "enabled": true,
-      "mandate": "Reject floats and negative cents."
-    },
-    "human_taste_gate": null
-  },
-  "children": [
-    "billing.refunds"
-  ]
+  "tainted_input": false,
+  "world_id": "billing",
+  "zone": "A"
 }
