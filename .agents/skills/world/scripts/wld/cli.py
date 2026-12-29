@@ -1,15 +1,13 @@
-"""CLI command router for WORLD Engine v3.0 (`wld`)."""
+"""CLI command router for WORLD Engine v4.0 (`wld`)."""
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-from . import SCHEMA_VERSION, VERSION
+from . import VERSION
 from .archetypes import derive_worlds, resolve_effective_world
 from .audit import run_audit
-from .drift import run_drift_check
-from .ratchet import run_ratchet
 from .core import (
     detect_world_from_cwd,
     diag,
@@ -21,13 +19,15 @@ from .core import (
     load_json,
     resolve_gate_key,
     resolve_inheritance_chain,
-    save_json,
 )
+from .drift import run_drift_check
 from .evolve import add_fault_law, record_trace, run_bakeoff, run_distill, run_evolve_check, run_migrate, run_trust_report
 from .frontier import compute_frontier, manage_lease
 from .fsm import run_fsm_modelcheck
 from .gate import lock_world, run_gate, run_verify
 from .linter import run_full_check
+from .mutate import add_lexicon_term, add_task, add_world, compute_blast_radius, remove_world, render_world_map, reopen_task, scaffold_repo
+from .ratchet import run_ratchet
 from .surface import generate_surface
 
 
@@ -71,43 +71,71 @@ def get_context(root: Path, world_id: Optional[str]) -> Dict[str, Any]:
     }
 
 
-def scaffold_repo(target_dir: Path, name: str) -> Dict[str, Any]:
-    target_dir.mkdir(parents=True, exist_ok=True)
-    save_json(target_dir / "lexicon.json", {
-        "schema_version": SCHEMA_VERSION,
-        "canonical_terms": {"World": {"definition": "Bounded autonomous subsystem with frozen seams and executable laws.", "forbidden_synonyms": ["misc_folder", "code_blob"]}},
-        "banned_vague_tokens": ["gracefully", "properly", "cleanly", "smoothly", "naturally", "smart", "seamlessly", "robust", "fast", "intuitive", "appropriate", "easily"],
-    })
-    save_json(target_dir / "world.json", {
-        "schema_version": SCHEMA_VERSION, "world_id": name, "parent_id": None, "zone": "A", "tainted_input": False, "archetypes": [],
-        "gravity": {"outcome": f"Root World for {name}.", "anti_vision": ["Merging self-graded code without independent verification."], "references": [], "ambition_axes": ["altitude", "depth", "speed"]},
-        "lexicon_refs": ["World"], "needs": [], "provide": {"prod": {}, "test": {}}, "fails": ["ERR_LAW_TAMPERED", "ERR_SEAM_MISMATCH"],
-        "seams": {"inputs": [], "outputs": [], "consumes_worlds": []}, "laws": {"invariants": []},
-        "oracle": {"verdict_type": "four_valued", "adversarial_breaker": {"enabled": True, "mandate": "Break anti_vision while passing tests."}, "human_taste_gate": None},
-        "children": [],
-    })
-    for d in ["tasks", "worlds", "verdicts", "memory", "archetypes", "traces"]:
-        (target_dir / d).mkdir(exist_ok=True)
-    derive_worlds(target_dir)
-    return {"ok": True, "initialized": str(target_dir.resolve()), "version": VERSION}
+def _csv_list(val: Optional[str]) -> List[str]:
+    if not val:
+        return []
+    return [x.strip() for x in val.split(",") if x.strip()]
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wld", description=f"WORLD Engine Physics CLI v{VERSION}")
     parser.add_argument("--json", action="store_true", dest="as_json")
     parser.add_argument("--root", type=str, default=None)
-    parser.add_argument("--key-file", type=str, default=None, help="Path to external HMAC gate key file")
+    parser.add_argument("--key-file", type=str, default=None, help="External HMAC gate key file")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_init = sub.add_parser("init")
+    p_init = sub.add_parser("init", help="Batteries-included Day-0 WORLD repo bootstrap")
     p_init.add_argument("--dir", default=".")
     p_init.add_argument("--name", default="root")
+    p_init.add_argument("--outcome", default=None)
 
-    p_guide = sub.add_parser("guide")
+    p_guide = sub.add_parser("guide", help="Read offline version-locked micro-guides")
     p_guide.add_argument("topic", nargs="?", default=None)
 
-    p_ctx = sub.add_parser("context")
+    p_ctx = sub.add_parser("context", help="Resolve inherited orientation & archetype physics")
     p_ctx.add_argument("world_id", nargs="?", default=None)
+
+    sub.add_parser("map", help="Display compact fractal World topology tree")
+
+    p_imp = sub.add_parser("impact", help="Compute blast radius before changing or removing a World/Seam")
+    p_imp.add_argument("world_id")
+
+    p_world = sub.add_parser("world", help="Live World graph mutations (add / remove)")
+    wsub = p_world.add_subparsers(dest="world_cmd", required=True)
+    p_wadd = wsub.add_parser("add")
+    p_wadd.add_argument("world_id")
+    p_wadd.add_argument("--parent", default=None)
+    p_wadd.add_argument("--zone", choices=["A", "B"], default="B")
+    p_wadd.add_argument("--outcome", required=True)
+    p_wadd.add_argument("--anti-vision", default="")
+    p_wadd.add_argument("--archetypes", default="")
+    p_wadd.add_argument("--consumes", default="")
+    p_wadd.add_argument("--needs", default="")
+    p_wadd.add_argument("--tainted", action="store_true")
+    p_wrm = wsub.add_parser("remove")
+    p_wrm.add_argument("world_id")
+    p_wrm.add_argument("--force", action="store_true")
+
+    p_task = sub.add_parser("task", help="Live Task graph mutations (add / reopen)")
+    tsub_t = p_task.add_subparsers(dest="task_cmd", required=True)
+    p_tadd = tsub_t.add_parser("add")
+    p_tadd.add_argument("task_id")
+    p_tadd.add_argument("--world", required=True)
+    p_tadd.add_argument("--mode", choices=["SPIKE", "BUILD", "HILL_CLIMB"], default="BUILD")
+    p_tadd.add_argument("--concurrency", choices=["mut", "race_ok", "scope", "all"], default="mut")
+    p_tadd.add_argument("--objective", required=True)
+    p_tadd.add_argument("--depends-on", default="")
+    p_tadd.add_argument("--parent-task", default=None)
+    p_treo = tsub_t.add_parser("reopen")
+    p_treo.add_argument("task_id")
+    p_treo.add_argument("--reason", default="upstream_iteration")
+
+    p_lex = sub.add_parser("lexicon", help="Evolve canonical domain vocabulary (add)")
+    lsub = p_lex.add_subparsers(dest="lex_cmd", required=True)
+    p_ladd = lsub.add_parser("add")
+    p_ladd.add_argument("term")
+    p_ladd.add_argument("--definition", required=True)
+    p_ladd.add_argument("--forbid", default="")
 
     p_drv = sub.add_parser("derive")
     p_drv.add_argument("world_id", nargs="?", default=None)
@@ -118,10 +146,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_chk.add_argument("--no-cache", action="store_true")
     p_chk.add_argument("--skip-derive-check", action="store_true")
 
-    p_aud = sub.add_parser("audit", help="Static AST capability containment & security audit")
+    p_aud = sub.add_parser("audit")
     p_aud.add_argument("world_id", nargs="?", default=None)
 
-    p_mc = sub.add_parser("modelcheck", help="Exhaustive BFS finite-state model checker + live src bisimulation")
+    p_mc = sub.add_parser("modelcheck")
     p_mc.add_argument("target")
     p_mc.add_argument("--abstract-only", action="store_true")
 
@@ -145,7 +173,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p_gate = sub.add_parser("gate")
     p_gate.add_argument("task_id")
-    p_gate.add_argument("--base-ref", default=None, help="Trusted Git ref (e.g. main) for immutable path verification")
+    p_gate.add_argument("--base-ref", default=None)
 
     sub.add_parser("frontier")
 
@@ -156,17 +184,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_lease.add_argument("--release", action="store_true")
     p_lease.add_argument("--consume", default=None)
 
-    p_bake = sub.add_parser("bakeoff", help="Competitive multi-candidate evaluation against identical frozen laws & audit")
+    p_bake = sub.add_parser("bakeoff")
     p_bake.add_argument("world_id")
     p_bake.add_argument("--candidates", nargs="+", required=True)
 
-    sub.add_parser("trust-report", help="Honest G0-G4 proof-coverage grade & explicit blind-spot report")
+    sub.add_parser("trust-report")
+    sub.add_parser("drift")
 
-    sub.add_parser("drift", help="Verify SKILL.md, offline guides, and CLI/diagnostic registry have zero drift")
-
-    p_rat = sub.add_parser("ratchet", help="Monotonic quality ratchet (never regress proof grade, laws, warnings, or complexity)")
-    p_rat.add_argument("--base-ref", default=None, help="Git ref (e.g. main) to ratchet against")
-    p_rat.add_argument("--save", action="store_true", help="Save current metrics as local ratchet baseline")
+    p_rat = sub.add_parser("ratchet")
+    p_rat.add_argument("--base-ref", default=None)
+    p_rat.add_argument("--save", action="store_true")
 
     p_fault = sub.add_parser("fault")
     fsub = p_fault.add_subparsers(dest="fault_cmd", required=True)
@@ -197,113 +224,203 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p_surf = sub.add_parser("surface")
     p_surf.add_argument("--out", default=".wld/surface.html")
+    return parser
 
+
+def _cmd_init(args, _root, _key):
+    return emit(scaffold_repo(Path(args.dir), args.name, outcome=args.outcome), args.as_json)
+
+def _cmd_guide(args, _root, _key):
+    res = read_guide(args.topic)
+    if not args.as_json and res.get("ok") and "content" in res:
+        print(res["content"])
+        return 0
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_context(args, root, _key):
+    res = get_context(root, args.world_id)
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_map(args, root, _key):
+    res = render_world_map(root)
+    return emit(res, args.as_json, lambda r: print(r["tree"]), exit_code=0)
+
+def _cmd_impact(args, root, _key):
+    res = compute_blast_radius(root, args.world_id)
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_world(args, root, _key):
+    if args.world_cmd == "add":
+        res = add_world(
+            root, args.world_id, args.parent, args.zone, args.outcome,
+            _csv_list(args.anti_vision), _csv_list(args.archetypes),
+            _csv_list(args.consumes), _csv_list(args.needs), tainted=args.tainted,
+        )
+    else:
+        res = remove_world(root, args.world_id, force=args.force)
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_task(args, root, _key):
+    if args.task_cmd == "add":
+        res = add_task(root, args.task_id, args.world, args.mode, args.concurrency, args.objective, _csv_list(args.depends_on), parent_task=args.parent_task)
+    else:
+        res = reopen_task(root, args.task_id, args.reason)
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_lexicon(args, root, _key):
+    res = add_lexicon_term(root, args.term, args.definition, _csv_list(args.forbid))
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_derive(args, root, _key):
+    res = derive_worlds(root, target_world=args.world_id, check_only=args.check)
+    return emit(res, args.as_json, exit_code=0 if res["ok"] else 1)
+
+def _cmd_check(args, root, _key):
+    res = run_full_check(root, target_world=args.world_id, update_cache=not args.no_cache, check_derive=not args.skip_derive_check)
+    def _h(r):
+        print(f"wld check: {'OK' if r['ok'] else 'FAILED'} ({r['worlds_checked']} worlds, {r['tasks_checked']} tasks, {r['errors']} errors, {r['warnings']} warnings, {r['duration_ms']}ms)")
+        for d in r["diagnostics"]:
+            print(f"  [{d['severity']}] {d['code']} @ {d['subject']}: {d['message']}")
+    return emit(res, args.as_json, _h, exit_code=0 if res["ok"] else 1)
+
+def _cmd_audit(args, root, _key):
+    res = run_audit(root, target_world=args.world_id)
+    return emit(res, args.as_json, exit_code=0 if res["ok"] else 1)
+
+def _cmd_modelcheck(args, _root, _key):
+    target = Path(args.target)
+    if not target.is_absolute():
+        target = (Path.cwd() / target).resolve()
+    res = run_fsm_modelcheck(target, check_binding=not args.abstract_only)
+    def _h(r):
+        print(f"modelcheck [{r['name']}]: {r['proof_status']} (bound={r['bound_to_src']}, {r['states_explored']} states, {r['transitions_checked']} transitions, {r['sut_replays']} live replays, {r['duration_ms']}ms)")
+        if r["verdict"] != "PASS":
+            print(f"  violation: {r.get('violation') or r.get('error')}")
+    return emit(res, args.as_json, _h, exit_code=0 if res["verdict"] == "PASS" else 1)
+
+def _cmd_lock(args, root, key):
+    res = lock_world(root, args.world_id, gate_key=key)
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_verify(args, root, key):
+    res = run_verify(
+        root, args.task_id, args.role, args.agent_id, args.session_id, args.model, args.harness,
+        fast=args.fast, tokens_in=args.tokens_in, tokens_out=args.tokens_out, cost_usd=args.cost_usd,
+        breaker_attacks=args.breaker_attacks, breaker_exploits=args.breaker_exploits, breaker_notes=args.breaker_notes,
+        gate_key=key,
+    )
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_gate(args, root, key):
+    res = run_gate(root, args.task_id, gate_key=key, base_ref=args.base_ref)
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_frontier(args, root, key):
+    res = compute_frontier(root, gate_key=key)
+    def _h(r):
+        print("wld frontier:", r["counts"])
+        for k in ["READY", "ACTIVE", "REWRITE_RECOMMENDED", "STALE_NEEDS_REVERIFY", "AWAITING_VERIFY", "READY_TO_MERGE", "ESCALATED", "BLOCKED"]:
+            if r["frontier"][k]:
+                print(f"\n  {k}:")
+                for item in r["frontier"][k]:
+                    print(f"    - {item['task_id']} ({item['world_id']} | Zone {item['zone']} | {item['mode']}): {item['objective']}")
+    return emit(res, args.as_json, _h, exit_code=0)
+
+def _cmd_lease(args, root, key):
+    res = manage_lease(root, args.task_id, args.agent_id, args.mode, args.release, args.consume, gate_key=key)
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_bakeoff(args, root, _key):
+    res = run_bakeoff(root, args.world_id, args.candidates)
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_trust_report(args, root, _key):
+    res = run_trust_report(root)
+    def _h(r):
+        print("WORLD Trust Report (Honest Proof Coverage G0–G4):")
+        for wid, info in r["worlds"].items():
+            print(f"  - {wid} [Zone {info['zone']}] -> {info['grade']} (laws={info['laws_count']}, ast_ok={info['ast_audit_ok']}, loc={info['loc']})")
+            for b in info["explicit_blind_spots"]:
+                print(f"      not proven: {b}")
+    return emit(res, args.as_json, _h, exit_code=0)
+
+def _cmd_drift(args, root, _key):
+    res = run_drift_check(root)
+    def _h(r):
+        print(f"wld drift: {'OK' if r['ok'] else 'DRIFT_DETECTED'} ({r['live_verbs_count']} verbs, {r['live_error_codes_count']} codes, {r['errors']} errors)")
+        for i in r["issues"]:
+            print(f"  [{i['code']}] {i['subject']}: {i['message']}")
+    return emit(res, args.as_json, _h, exit_code=0 if res["ok"] else 1)
+
+def _cmd_ratchet(args, root, _key):
+    res = run_ratchet(root, base_ref=args.base_ref, save_baseline=args.save)
+    def _h(r):
+        print(f"wld ratchet: {r.get('ratchet') or r.get('action')} (vs {r.get('compared_against', 'local')})")
+        for reg in r.get("regressions", []):
+            print(f"  [{reg['code']}] {reg['subject']}: {reg['message']}")
+    return emit(res, args.as_json, _h, exit_code=0 if res["ok"] else 1)
+
+def _cmd_fault(args, root, _key):
+    res = add_fault_law(root, args.world_id, args.fault_id, args.statement, repro_cmd=args.repro_cmd)
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_trace(args, root, _key):
+    res = record_trace(root, args.task_id, args.component, args.outcome, args.summary, artifact_ref=args.artifact)
+    return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+
+def _cmd_distill(args, root, _key):
+    return emit(run_distill(root), args.as_json, exit_code=0)
+
+def _cmd_evolve(args, root, _key):
+    res = run_evolve_check(root, run_tests=not args.no_unit_tests, update_baseline=args.update_baseline)
+    def _h(r):
+        print(f"wld evolve check: {r['gate']} (check_ok={r['check_ok']}, drift_ok={r['drift_ok']}, laws={r['laws_passed']} passed / {r['laws_failed']} failed, {r['duration_ms']}ms)")
+    return emit(res, args.as_json, _h, exit_code=0 if res["ok"] else 1)
+
+def _cmd_migrate(args, root, _key):
+    return emit(run_migrate(root), args.as_json, exit_code=0)
+
+def _cmd_surface(args, root, _key):
+    return emit(generate_surface(root, root / args.out), args.as_json, exit_code=0)
+
+
+DISPATCH = {
+    "init": _cmd_init,
+    "guide": _cmd_guide,
+    "context": _cmd_context,
+    "map": _cmd_map,
+    "impact": _cmd_impact,
+    "world": _cmd_world,
+    "task": _cmd_task,
+    "lexicon": _cmd_lexicon,
+    "derive": _cmd_derive,
+    "check": _cmd_check,
+    "audit": _cmd_audit,
+    "modelcheck": _cmd_modelcheck,
+    "lock": _cmd_lock,
+    "verify": _cmd_verify,
+    "gate": _cmd_gate,
+    "frontier": _cmd_frontier,
+    "lease": _cmd_lease,
+    "bakeoff": _cmd_bakeoff,
+    "trust-report": _cmd_trust_report,
+    "drift": _cmd_drift,
+    "ratchet": _cmd_ratchet,
+    "fault": _cmd_fault,
+    "trace": _cmd_trace,
+    "distill": _cmd_distill,
+    "evolve": _cmd_evolve,
+    "migrate": _cmd_migrate,
+    "surface": _cmd_surface,
+}
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = _build_parser()
     args = parser.parse_args(argv)
     root = Path(args.root).resolve() if args.root else find_repo_root()
     gate_key = resolve_gate_key(key_file=args.key_file)
-
-    if args.cmd == "init":
-        return emit(scaffold_repo(Path(args.dir), args.name), args.as_json)
-    if args.cmd == "guide":
-        res = read_guide(args.topic)
-        if not args.as_json and res.get("ok") and "content" in res:
-            print(res["content"])
-            return 0
-        return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
-    if args.cmd == "context":
-        res = get_context(root, args.world_id)
-        return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
-    if args.cmd == "derive":
-        res = derive_worlds(root, target_world=args.world_id, check_only=args.check)
-        return emit(res, args.as_json, exit_code=0 if res["ok"] else 1)
-    if args.cmd == "check":
-        res = run_full_check(root, target_world=args.world_id, update_cache=not args.no_cache, check_derive=not args.skip_derive_check)
-        def _human(r):
-            print(f"wld check: {'OK' if r['ok'] else 'FAILED'} ({r['worlds_checked']} worlds, {r['tasks_checked']} tasks, {r['errors']} errors, {r['warnings']} warnings, {r['duration_ms']}ms)")
-            for d in r["diagnostics"]:
-                print(f"  [{d['severity']}] {d['code']} @ {d['subject']}: {d['message']}")
-        return emit(res, args.as_json, _human, exit_code=0 if res["ok"] else 1)
-    if args.cmd == "audit":
-        res = run_audit(root, target_world=args.world_id)
-        return emit(res, args.as_json, exit_code=0 if res["ok"] else 1)
-    if args.cmd == "modelcheck":
-        target = Path(args.target)
-        if not target.is_absolute():
-            target = (Path.cwd() / target).resolve()
-        res = run_fsm_modelcheck(target, check_binding=not args.abstract_only)
-        def _human(r):
-            print(f"modelcheck [{r['name']}]: {r['proof_status']} (bound={r['bound_to_src']}, {r['states_explored']} states, {r['transitions_checked']} transitions, {r['sut_replays']} live replays, {r['duration_ms']}ms)")
-            if r["verdict"] != "PASS":
-                print(f"  violation: {r.get('violation') or r.get('error')}")
-        return emit(res, args.as_json, _human, exit_code=0 if res["verdict"] == "PASS" else 1)
-    if args.cmd == "lock":
-        res = lock_world(root, args.world_id, gate_key=gate_key)
-        return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
-    if args.cmd == "verify":
-        res = run_verify(
-            root, args.task_id, args.role, args.agent_id, args.session_id, args.model, args.harness,
-            fast=args.fast, tokens_in=args.tokens_in, tokens_out=args.tokens_out, cost_usd=args.cost_usd,
-            breaker_attacks=args.breaker_attacks, breaker_exploits=args.breaker_exploits, breaker_notes=args.breaker_notes,
-            gate_key=gate_key,
-        )
-        return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
-    if args.cmd == "gate":
-        res = run_gate(root, args.task_id, gate_key=gate_key, base_ref=args.base_ref)
-        return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
-    if args.cmd == "frontier":
-        res = compute_frontier(root, gate_key=gate_key)
-        def _human(r):
-            print("wld frontier:", r["counts"])
-            for k in ["READY", "ACTIVE", "REWRITE_RECOMMENDED", "AWAITING_VERIFY", "READY_TO_MERGE", "ESCALATED", "BLOCKED"]:
-                if r["frontier"][k]:
-                    print(f"\n  {k}:")
-                    for item in r["frontier"][k]:
-                        print(f"    - {item['task_id']} ({item['world_id']} | Zone {item['zone']} | {item['mode']}): {item['objective']}")
-        return emit(res, args.as_json, _human, exit_code=0)
-    if args.cmd == "lease":
-        res = manage_lease(root, args.task_id, args.agent_id, args.mode, args.release, args.consume, gate_key=gate_key)
-        return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
-    if args.cmd == "bakeoff":
-        res = run_bakeoff(root, args.world_id, args.candidates)
-        return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
-    if args.cmd == "drift":
-        res = run_drift_check(root)
-        def _hd(r):
-            print(f"wld drift: {'OK' if r['ok'] else 'DRIFT_DETECTED'} ({r['live_verbs_count']} verbs, {r['live_error_codes_count']} codes, {r['errors']} errors)")
-            for i in r["issues"]:
-                print(f"  [{i['code']}] {i['subject']}: {i['message']}")
-        return emit(res, args.as_json, _hd, exit_code=0 if res["ok"] else 1)
-    if args.cmd == "ratchet":
-        res = run_ratchet(root, base_ref=args.base_ref, save_baseline=args.save)
-        def _hr(r):
-            print(f"wld ratchet: {r.get('ratchet') or r.get('action')} (vs {r.get('compared_against', 'local')})")
-            for reg in r.get("regressions", []):
-                print(f"  [{reg['code']}] {reg['subject']}: {reg['message']}")
-        return emit(res, args.as_json, _hr, exit_code=0 if res["ok"] else 1)
-    if args.cmd == "trust-report":
-        res = run_trust_report(root)
-        def _human(r):
-            print("WORLD Trust Report (Honest Proof Coverage G0–G4):")
-            for wid, info in r["worlds"].items():
-                print(f"  - {wid} [Zone {info['zone']}] -> {info['grade']} (laws={info['laws_count']}, ast_ok={info['ast_audit_ok']}, loc={info['loc']})")
-                for b in info["explicit_blind_spots"]:
-                    print(f"      not proven: {b}")
-        return emit(res, args.as_json, _human, exit_code=0)
-    if args.cmd == "fault" and args.fault_cmd == "add":
-        res = add_fault_law(root, args.world_id, args.fault_id, args.statement, repro_cmd=args.repro_cmd)
-        return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
-    if args.cmd == "trace" and args.trace_cmd == "record":
-        res = record_trace(root, args.task_id, args.component, args.outcome, args.summary, artifact_ref=args.artifact)
-        return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
-    if args.cmd == "distill":
-        return emit(run_distill(root), args.as_json, exit_code=0)
-    if args.cmd == "evolve" and args.evolve_cmd == "check":
-        res = run_evolve_check(root, run_tests=not args.no_unit_tests, update_baseline=args.update_baseline)
-        def _human(r):
-            print(f"wld evolve check: {r['gate']} (check_ok={r['check_ok']}, drift_ok={r['drift_ok']}, laws={r['laws_passed']} passed / {r['laws_failed']} failed, {r['duration_ms']}ms)")
-        return emit(res, args.as_json, _human, exit_code=0 if res["ok"] else 1)
-    if args.cmd == "migrate":
-        return emit(run_migrate(root), args.as_json, exit_code=0)
-    if args.cmd == "surface":
-        return emit(generate_surface(root, root / args.out), args.as_json, exit_code=0)
-    return 1
+    handler = DISPATCH.get(args.cmd)
+    if handler is None:
+        return 1
+    return handler(args, root, gate_key)

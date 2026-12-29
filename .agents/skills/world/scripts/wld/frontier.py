@@ -1,18 +1,40 @@
-"""Deterministic DAG Frontier Sweep & Linear Task Obligation Leases."""
+"""Deterministic DAG Frontier Sweep (with Stale-DONE Invalidation) & Linear Task Obligation Leases."""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .core import diag, discover_tasks, discover_worlds, save_json, utc_now
+from .core import compute_world_hashes, diag, discover_tasks, discover_verdicts, discover_worlds, save_json, utc_now
 from .gate import get_fail_streak, run_gate
+
+
+def _detect_done_drift(root: Path, tid: str, wid: str, worlds: Dict[str, Dict[str, Any]], verdicts: Dict[str, Dict[str, Dict[str, Any]]]) -> List[str]:
+    """Check whether a DONE task's verified hashes have drifted due to mid-project iteration."""
+    if wid not in worlds:
+        return ["WORLD_MISSING"]
+    vv = verdicts.get(tid, {}).get("verifier")
+    if not vv:
+        return ["MISSING_VERIFIER_VERDICT"]
+    live = compute_world_hashes(root, worlds[wid], worlds=worlds)
+    reasons: List[str] = []
+    if vv.get("upstream_seams_sha") and vv.get("upstream_seams_sha") != live["upstream_seams_hash"]:
+        reasons.append("UPSTREAM_SEAM_DRIFT")
+    if vv.get("seams_sha") and vv.get("seams_sha") != live["seams_hash"]:
+        reasons.append("SEAM_CHANGED")
+    if vv.get("laws_sha") and vv.get("laws_sha") != live["laws_hash"]:
+        reasons.append("LAW_CHANGED")
+    if vv.get("artifact_sha") and vv.get("artifact_sha") != live["src_hash"]:
+        reasons.append("SRC_CHANGED")
+    return reasons
 
 
 def compute_frontier(root: Path, gate_key: Optional[str] = None) -> Dict[str, Any]:
     worlds = discover_worlds(root)
     tasks = discover_tasks(root)
+    verdicts = discover_verdicts(root)
     buckets: Dict[str, List[Dict[str, Any]]] = {
-        "READY": [], "ACTIVE": [], "AWAITING_VERIFY": [], "READY_TO_MERGE": [], "REWRITE_RECOMMENDED": [],
+        "READY": [], "ACTIVE": [], "AWAITING_VERIFY": [], "READY_TO_MERGE": [],
+        "REWRITE_RECOMMENDED": [], "STALE_NEEDS_REVERIFY": [],
         "ESCALATED": [], "BLOCKED": [], "DONE": [], "CANCELLED": [],
     }
     for tid, tinfo in tasks.items():
@@ -21,13 +43,19 @@ def compute_frontier(root: Path, gate_key: Optional[str] = None) -> Dict[str, An
         wid = t.get("world_id", "")
         wrel = worlds[wid]["rel_path"] if wid in worlds else "."
         zone = worlds[wid]["data"].get("zone", "?") if wid in worlds else "?"
-        summary = {
+        summary: Dict[str, Any] = {
             "task_id": tid, "world_id": wid, "world_cwd": wrel, "zone": zone,
             "mode": t.get("mode", "BUILD"), "concurrency": t.get("concurrency", "mut"),
             "objective": t.get("objective", ""), "depends_on": t.get("depends_on", []), "lease": t.get("lease"),
         }
         if status == "DONE":
-            buckets["DONE"].append(summary)
+            drift_reasons = _detect_done_drift(root, tid, wid, worlds, verdicts)
+            if drift_reasons:
+                summary["drift_reasons"] = drift_reasons
+                summary["reopen_cmd"] = f"wld task reopen {tid} --reason '{','.join(drift_reasons)}'"
+                buckets["STALE_NEEDS_REVERIFY"].append(summary)
+            else:
+                buckets["DONE"].append(summary)
         elif status == "CANCELLED":
             buckets["CANCELLED"].append(summary)
         elif status == "ESCALATED":

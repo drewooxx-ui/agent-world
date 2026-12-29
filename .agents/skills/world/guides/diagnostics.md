@@ -12,6 +12,8 @@ Every diagnostic error code emitted by `wld` v4.0 (mechanically verified by `wld
 - `ERR_DERIVED_DRIFT`
 - `ERR_DIAGNOSTIC_DOC_DRIFT`
 - `ERR_DUPLICATE_FAULT_ID`
+- `ERR_DUPLICATE_TASK`
+- `ERR_DUPLICATE_WORLD`
 - `ERR_DYNAMIC_EXEC`
 - `ERR_EMPTY_LAW`
 - `ERR_FIXTURE_SCHEMA_FAIL`
@@ -49,6 +51,7 @@ Every diagnostic error code emitted by `wld` v4.0 (mechanically verified by `wld
 - `ERR_RATCHET_GRADE_DROP`
 - `ERR_RATCHET_LAW_REMOVED`
 - `ERR_RATCHET_REGRESSION`
+- `ERR_REMOVE_ROOT_FORBIDDEN`
 - `ERR_SEAM_BOUND_INCOMPATIBLE`
 - `ERR_SEAM_CYCLE`
 - `ERR_SEAM_MISMATCH`
@@ -89,3 +92,4 @@ Every diagnostic error code emitted by `wld` v4.0 (mechanically verified by `wld
 - `ERR_VERIFIER_NOT_PASS`
 - `ERR_WAIVER_EXPIRED`
 - `ERR_WAIVER_NO_EXPIRY`
+- `ERR_WORLD_HAS_DEPENDENTS`

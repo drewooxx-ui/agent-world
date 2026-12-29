@@ -17,7 +17,7 @@ REPO_SRC = Path(__file__).resolve().parent.parent
 
 def run_wld(repo: Path, *args, cwd: Path = None, env_extra: dict = None):
     wld_py = repo / ".agents/skills/world/scripts/wld.py"
-    cmd = [sys.executable, str(wld_py), "--root", str(repo), "--json", *args]
+    cmd = [sys.executable, str(wld_py), *([] if "--root" in args else ["--root", str(repo)]), "--json", *args]
     env = dict(os.environ)
     env.pop("WLD_GATE_KEY", None)
     if env_extra:
@@ -353,6 +353,112 @@ class TestWorldEngineV4(unittest.TestCase):
         self.assertGreaterEqual(evo["laws_passed"], 11)
         self.assertEqual(evo["laws_failed"], 0)
 
+
+    def test_27_day0_batteries_included_init_passes_check_immediately(self):
+        fresh = self.tmp / "brand-new-empty-app"
+        rc_i, res_i = run_wld(self.repo, "init", "--dir", str(fresh), "--name", "phoenix", "--outcome", "Ship phoenix.")
+        self.assertEqual(rc_i, 0, msg=res_i)
+        self.assertTrue((fresh / ".gitignore").exists())
+        self.assertTrue((fresh / ".github/workflows/world-ci.yml").exists())
+        self.assertTrue((fresh / "archetypes/zone-a-stateful.json").exists())
+        self.assertTrue((fresh / "AGENTS.md").exists())
+        # Passing `wld check` out of the box on a brand-new repo!
+        rc_c, res_c = run_wld(self.repo, "--root", str(fresh), "check")
+        self.assertEqual(rc_c, 0, msg=res_c)
+
+    def test_28_live_iteration_world_add_nested_and_safe_remove(self):
+        rc1, r1 = run_wld(
+            self.repo, "world", "add", "payments",
+            "--zone", "B", "--archetypes", "zone-b-engine",
+            "--outcome", "Process payment intents.", "--needs", "http:payments",
+        )
+        self.assertEqual(rc1, 0, msg=r1)
+        rc2, r2 = run_wld(
+            self.repo, "world", "add", "payments.invoices",
+            "--parent", "payments", "--zone", "B", "--archetypes", "zone-b-engine",
+            "--outcome", "Generate invoice PDFs.", "--consumes", "payments",
+        )
+        self.assertEqual(rc2, 0, msg=r2)
+        self.assertEqual(run_wld(self.repo, "check")[0], 0)
+
+        # Removing `payments` while `payments.invoices` consumes/nests under it MUST be blocked!
+        rc_rm_bad, rm_bad = run_wld(self.repo, "world", "remove", "payments")
+        self.assertEqual(rc_rm_bad, 1)
+        self.assertEqual(rm_bad["error"]["code"], "ERR_WORLD_HAS_DEPENDENTS")
+
+        # Remove leaf first, then parent cleanly!
+        self.assertEqual(run_wld(self.repo, "world", "remove", "payments.invoices")[0], 0)
+        self.assertEqual(run_wld(self.repo, "world", "remove", "payments")[0], 0)
+        self.assertEqual(run_wld(self.repo, "check")[0], 0)
+
+    def test_29_live_iteration_task_add_lexicon_add_and_reopen(self):
+        rc_l, _ = run_wld(self.repo, "lexicon", "add", "InvoiceTotal", "--definition", "Minor currency units billed.", "--forbid", "raw_bill,gross_bill")
+        self.assertEqual(rc_l, 0)
+
+        # Objective using forbidden synonym rejected immediately at task creation!
+        rc_bad, t_bad = run_wld(self.repo, "task", "add", "T-700-bad", "--world", "media-engine", "--objective", "Compute raw_bill smoothly.")
+        self.assertEqual(rc_bad, 1)
+        self.assertIn("ERR_LEXICON_SYNONYM", {e["code"] for e in t_bad["errors"]})
+
+        # Clean task + child task creation + reopen
+        rc_ok, _ = run_wld(self.repo, "task", "add", "T-701-good", "--world", "media-engine", "--mode", "SPIKE", "--concurrency", "race_ok", "--objective", "Benchmark InvoiceTotal rendering in <= 10 ms.")
+        self.assertEqual(rc_ok, 0)
+        rc_ch, _ = run_wld(self.repo, "task", "add", "T-702-child", "--world", "media-engine", "--objective", "Verify InvoiceTotal export.", "--parent-task", "T-701-good")
+        self.assertEqual(rc_ch, 0)
+        rc_re, re_res = run_wld(self.repo, "task", "reopen", "T-701-good", "--reason", "new_strategy_z")
+        self.assertEqual(rc_re, 0, msg=re_res)
+        self.assertEqual(re_res["status"], "OPEN")
+
+    def test_30_live_iteration_map_and_impact_blast_radius(self):
+        rc_m, mp = run_wld(self.repo, "map")
+        self.assertEqual(rc_m, 0)
+        self.assertEqual(mp["worlds_count"], 7)
+        self.assertIn("billing.refunds", mp["tree"])
+
+        rc_i, imp = run_wld(self.repo, "impact", "billing")
+        self.assertEqual(rc_i, 0, msg=imp)
+        self.assertIn("billing.refunds", imp["transitive_consumers"])
+        self.assertIn("billing.refunds", imp["nested_children"])
+
+    def test_31_stale_done_detection_surfaces_in_frontier_on_upstream_seam_change(self):
+        # Complete T-002-billing-refunds-build all the way through gate -> DONE
+        run_wld(self.repo, "lock", "billing.refunds", env_extra=self.secret_env)
+        run_wld(self.repo, "lease", "T-002-billing-refunds-build", "--agent", "b1", "--mode", "mut")
+        run_wld(self.repo, "verify", "T-002-billing-refunds-build", "--role", "builder", "--agent-id", "b1", "--session-id", "sb1")
+        run_wld(self.repo, "lease", "T-002-billing-refunds-build", "--consume", "AWAITING_VERIFY")
+        run_wld(self.repo, "verify", "T-002-billing-refunds-build", "--role", "verifier", "--agent-id", "v1", "--session-id", "sv1", "--breaker-attacks", "3", "--breaker-exploits", "0", env_extra=self.secret_env)
+        rc_done, _ = run_wld(self.repo, "lease", "T-002-billing-refunds-build", "--consume", "DONE", env_extra=self.secret_env)
+        self.assertEqual(rc_done, 0)
+
+        # Clean frontier shows DONE=1, STALE=0
+        _, fr1 = run_wld(self.repo, "frontier", env_extra=self.secret_env)
+        self.assertEqual(fr1["counts"]["DONE"], 1)
+        self.assertEqual(fr1["counts"]["STALE_NEEDS_REVERIFY"], 0)
+
+        # Now mutate upstream `billing` Seam mid-project!
+        sp = self.repo / "worlds/examples/billing/seams/billing-api.schema.json"
+        sc = json.loads(sp.read_text(encoding="utf-8"))
+        sc["description"] = "v2_mid_project_break"
+        sp.write_text(json.dumps(sc, indent=2), encoding="utf-8")
+
+        # Frontier MUST automatically surface T-002 under STALE_NEEDS_REVERIFY!
+        _, fr2 = run_wld(self.repo, "frontier", env_extra=self.secret_env)
+        self.assertEqual(fr2["counts"]["STALE_NEEDS_REVERIFY"], 1)
+        stale = fr2["frontier"]["STALE_NEEDS_REVERIFY"][0]
+        self.assertEqual(stale["task_id"], "T-002-billing-refunds-build")
+        self.assertIn("UPSTREAM_SEAM_DRIFT", stale["drift_reasons"])
+
+    def test_32_install_sh_global_symlinks_all_skills(self):
+        fake_home = self.tmp / "fake-home"
+        fake_home.mkdir()
+        env = dict(os.environ)
+        env["HOME"] = str(fake_home)
+        p = subprocess.run(["bash", "./install.sh", "--global"], cwd=str(self.repo), capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, msg=p.stdout + p.stderr)
+        self.assertTrue((fake_home / ".local/bin/wld").exists())
+        for skill in ("world", "world-breaker", "world-spike", "world-evolver"):
+            self.assertTrue((fake_home / ".agents/skills" / skill / "SKILL.md").exists())
+            self.assertTrue((fake_home / ".claude/skills" / skill / "SKILL.md").exists())
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
