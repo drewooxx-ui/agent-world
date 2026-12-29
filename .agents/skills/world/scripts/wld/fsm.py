@@ -1,7 +1,5 @@
-"""Exhaustive BFS Finite-State Model Checker with LIVE Model-Implementation Bisimulation.
-Surpasses abstract-only model checking: when a .fsm.json defines a `binding` block,
-every reachable transition sequence is replayed directly against the real `src/`
-implementation to prove the real code matches the verified state machine at every state."""
+"""Exhaustive BFS Finite-State Model Checker with Live Model-Implementation Bisimulation.
+Uses a pure recursive AST evaluator — zero dynamic `eval()` calls anywhere in the kernel."""
 from __future__ import annotations
 
 import ast
@@ -15,26 +13,102 @@ from typing import Any, Dict, List, Optional, Set
 
 from .core import load_json
 
-SAFE_EXPR_NODES = {
-    "Expression", "BoolOp", "BinOp", "UnaryOp", "Compare", "Name", "Load",
-    "Constant", "Subscript", "List", "Tuple", "Set", "Dict",
-    "And", "Or", "Not", "Add", "Sub", "Mult", "Div", "FloorDiv", "Mod",
-    "Eq", "NotEq", "Lt", "LtE", "Gt", "GtE", "In", "NotIn", "USub", "UAdd",
-}
+
+def _eval_node(node: ast.AST, env: Dict[str, Any]) -> Any:
+    if isinstance(node, ast.Expression):
+        return _eval_node(node.body, env)
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Name):
+        if node.id in env:
+            return env[node.id]
+        raise ValueError(f"Unknown FSM state variable: {node.id!r}")
+    if isinstance(node, ast.Tuple):
+        return tuple(_eval_node(e, env) for e in node.elts)
+    if isinstance(node, ast.List):
+        return [_eval_node(e, env) for e in node.elts]
+    if isinstance(node, ast.Set):
+        return {_eval_node(e, env) for e in node.elts}
+    if isinstance(node, ast.Dict):
+        return {_eval_node(k, env): _eval_node(v, env) for k, v in zip(node.keys, node.values)}
+    if isinstance(node, ast.Subscript):
+        return _eval_node(node.value, env)[_eval_node(node.slice, env)]
+    if isinstance(node, ast.UnaryOp):
+        val = _eval_node(node.operand, env)
+        if isinstance(node.op, ast.Not):
+            return not val
+        if isinstance(node.op, ast.USub):
+            return -val
+        if isinstance(node.op, ast.UAdd):
+            return +val
+        raise ValueError(f"Unsupported unary op: {type(node.op).__name__}")
+    if isinstance(node, ast.BoolOp):
+        if isinstance(node.op, ast.And):
+            res = True
+            for v in node.values:
+                res = _eval_node(v, env)
+                if not res:
+                    return res
+            return res
+        if isinstance(node.op, ast.Or):
+            res = False
+            for v in node.values:
+                res = _eval_node(v, env)
+                if res:
+                    return res
+            return res
+    if isinstance(node, ast.BinOp):
+        l = _eval_node(node.left, env)
+        r = _eval_node(node.right, env)
+        if isinstance(node.op, ast.Add):
+            return l + r
+        if isinstance(node.op, ast.Sub):
+            return l - r
+        if isinstance(node.op, ast.Mult):
+            return l * r
+        if isinstance(node.op, ast.Div):
+            return l / r
+        if isinstance(node.op, ast.FloorDiv):
+            return l // r
+        if isinstance(node.op, ast.Mod):
+            return l % r
+        raise ValueError(f"Unsupported binary op: {type(node.op).__name__}")
+    if isinstance(node, ast.Compare):
+        left = _eval_node(node.left, env)
+        for op, comp in zip(node.ops, node.comparators):
+            right = _eval_node(comp, env)
+            if isinstance(op, ast.Eq):
+                ok = left == right
+            elif isinstance(op, ast.NotEq):
+                ok = left != right
+            elif isinstance(op, ast.Lt):
+                ok = left < right
+            elif isinstance(op, ast.LtE):
+                ok = left <= right
+            elif isinstance(op, ast.Gt):
+                ok = left > right
+            elif isinstance(op, ast.GtE):
+                ok = left >= right
+            elif isinstance(op, ast.In):
+                ok = left in right
+            elif isinstance(op, ast.NotIn):
+                ok = left not in right
+            else:
+                raise ValueError(f"Unsupported compare op: {type(op).__name__}")
+            if not ok:
+                return False
+            left = right
+        return True
+    raise ValueError(f"Disallowed AST node '{type(node).__name__}' in FSM expression")
 
 
 def safe_eval_state_expr(expr: str, state: Dict[str, Any]) -> Any:
-    tree = ast.parse(expr, mode="eval")
-    for node in ast.walk(tree):
-        if type(node).__name__ not in SAFE_EXPR_NODES:
-            raise ValueError(f"Disallowed AST node '{type(node).__name__}' in FSM expression: {expr}")
-    return eval(compile(tree, "<fsm>", "eval"), {"__builtins__": {}}, dict(state))  # wld:allow ERR_DYNAMIC_EXEC
+    return _eval_node(ast.parse(expr, mode="eval"), state)
 
 
 def _load_binding_factory(fsm_path: Path, binding: Dict[str, Any]):
     mod_rel = binding["module"]
     factory_name = binding.get("factory", "create_sut")
-    # Resolve relative to the World directory (parent of laws/) or fsm_path parent
     world_dir = fsm_path.parent.parent if fsm_path.parent.name == "laws" else fsm_path.parent
     mod_path = (world_dir / mod_rel).resolve()
     if not mod_path.exists():
@@ -44,7 +118,7 @@ def _load_binding_factory(fsm_path: Path, binding: Dict[str, Any]):
 
     if str(world_dir) not in sys.path:
         sys.path.insert(0, str(world_dir))
-    spec = importlib.util.spec_from_file_location(f"wld_fsm_bind_{mod_path.stem}", str(mod_path))
+    spec = importlib.util.spec_from_file_location(f"wld_fsm_bind_{mod_path.stem}_{abs(hash(str(mod_path)))}", str(mod_path))
     if spec is None or spec.loader is None:
         raise RuntimeError(f"Could not load binding module: {mod_path}")
     mod = importlib.util.module_from_spec(spec)
@@ -69,14 +143,7 @@ def run_fsm_modelcheck(fsm_path: Path, check_binding: bool = True) -> Dict[str, 
             factory = _load_binding_factory(fsm_path, binding)
             bound_mode = True
         except Exception as exc:
-            return {
-                "name": name,
-                "file": str(fsm_path),
-                "bound_to_src": False,
-                "verdict": "FAIL",
-                "proof_status": "BINDING_LOAD_ERROR",
-                "error": str(exc),
-            }
+            return {"name": name, "file": str(fsm_path), "bound_to_src": False, "verdict": "FAIL", "proof_status": "BINDING_LOAD_ERROR", "error": str(exc)}
 
     def freeze(st: Dict[str, Any]) -> str:
         return json.dumps(st, sort_keys=True)
@@ -91,22 +158,21 @@ def run_fsm_modelcheck(fsm_path: Path, check_binding: bool = True) -> Dict[str, 
         return None
 
     def replay_against_sut(action_names: List[str], expected_state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Execute exact action sequence against real src/ SUT and assert bisimulation."""
         sut = factory(dict(initial))
-        for act_name in action_names:
-            sut.apply(act_name)
-        observed = sut.observe()
+        try:
+            for act_name in action_names:
+                sut.apply(act_name)
+            observed = sut.observe()
+        finally:
+            if hasattr(sut, "close"):
+                sut.close()
         compare_keys = binding.get("observe_keys") or list(expected_state.keys())
         mismatches = {}
         for k in compare_keys:
             if observed.get(k) != expected_state.get(k):
                 mismatches[k] = {"expected_model": expected_state.get(k), "actual_src": observed.get(k)}
         if mismatches:
-            return {
-                "type": "IMPLEMENTATION_DIVERGENCE",
-                "mismatches": mismatches,
-                "observed_src_state": observed,
-            }
+            return {"type": "IMPLEMENTATION_DIVERGENCE", "mismatches": mismatches, "observed_src_state": observed}
         return None
 
     t0 = time.perf_counter()
@@ -173,7 +239,11 @@ def run_fsm_modelcheck(fsm_path: Path, check_binding: bool = True) -> Dict[str, 
                     "sut_replays": sut_replays, "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
                 }
 
-            if bound_mode:
+            key = freeze(nxt)
+            is_new = key not in visited
+            # Replay EVERY newly discovered state (or every transition if replay_all_transitions is true)
+            should_replay = bound_mode and (binding.get("replay_all_transitions", False) or is_new)
+            if should_replay:
                 sut_replays += 1
                 div = replay_against_sut([s["action"] for s in new_trace], nxt)
                 if div:
@@ -186,8 +256,7 @@ def run_fsm_modelcheck(fsm_path: Path, check_binding: bool = True) -> Dict[str, 
                         "sut_replays": sut_replays, "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
                     }
 
-            key = freeze(nxt)
-            if key not in visited:
+            if is_new:
                 visited.add(key)
                 queue.append((nxt, new_trace))
 

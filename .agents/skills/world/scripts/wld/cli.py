@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Optional, Set
 from . import SCHEMA_VERSION, VERSION
 from .archetypes import derive_worlds, resolve_effective_world
 from .audit import run_audit
+from .drift import run_drift_check
+from .ratchet import run_ratchet
 from .core import (
     detect_world_from_cwd,
     diag,
@@ -160,6 +162,12 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     sub.add_parser("trust-report", help="Honest G0-G4 proof-coverage grade & explicit blind-spot report")
 
+    sub.add_parser("drift", help="Verify SKILL.md, offline guides, and CLI/diagnostic registry have zero drift")
+
+    p_rat = sub.add_parser("ratchet", help="Monotonic quality ratchet (never regress proof grade, laws, warnings, or complexity)")
+    p_rat.add_argument("--base-ref", default=None, help="Git ref (e.g. main) to ratchet against")
+    p_rat.add_argument("--save", action="store_true", help="Save current metrics as local ratchet baseline")
+
     p_fault = sub.add_parser("fault")
     fsub = p_fault.add_subparsers(dest="fault_cmd", required=True)
     p_fadd = fsub.add_parser("add")
@@ -246,7 +254,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         res = compute_frontier(root, gate_key=gate_key)
         def _human(r):
             print("wld frontier:", r["counts"])
-            for k in ["READY", "ACTIVE", "AWAITING_VERIFY", "READY_TO_MERGE", "ESCALATED", "BLOCKED"]:
+            for k in ["READY", "ACTIVE", "REWRITE_RECOMMENDED", "AWAITING_VERIFY", "READY_TO_MERGE", "ESCALATED", "BLOCKED"]:
                 if r["frontier"][k]:
                     print(f"\n  {k}:")
                     for item in r["frontier"][k]:
@@ -258,6 +266,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "bakeoff":
         res = run_bakeoff(root, args.world_id, args.candidates)
         return emit(res, args.as_json, exit_code=0 if res.get("ok") else 1)
+    if args.cmd == "drift":
+        res = run_drift_check(root)
+        def _hd(r):
+            print(f"wld drift: {'OK' if r['ok'] else 'DRIFT_DETECTED'} ({r['live_verbs_count']} verbs, {r['live_error_codes_count']} codes, {r['errors']} errors)")
+            for i in r["issues"]:
+                print(f"  [{i['code']}] {i['subject']}: {i['message']}")
+        return emit(res, args.as_json, _hd, exit_code=0 if res["ok"] else 1)
+    if args.cmd == "ratchet":
+        res = run_ratchet(root, base_ref=args.base_ref, save_baseline=args.save)
+        def _hr(r):
+            print(f"wld ratchet: {r.get('ratchet') or r.get('action')} (vs {r.get('compared_against', 'local')})")
+            for reg in r.get("regressions", []):
+                print(f"  [{reg['code']}] {reg['subject']}: {reg['message']}")
+        return emit(res, args.as_json, _hr, exit_code=0 if res["ok"] else 1)
     if args.cmd == "trust-report":
         res = run_trust_report(root)
         def _human(r):
@@ -278,7 +300,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "evolve" and args.evolve_cmd == "check":
         res = run_evolve_check(root, run_tests=not args.no_unit_tests, update_baseline=args.update_baseline)
         def _human(r):
-            print(f"wld evolve check: {r['gate']} (check_ok={r['check_ok']}, laws={r['laws_passed']} passed / {r['laws_failed']} failed, {r['duration_ms']}ms)")
+            print(f"wld evolve check: {r['gate']} (check_ok={r['check_ok']}, drift_ok={r['drift_ok']}, laws={r['laws_passed']} passed / {r['laws_failed']} failed, {r['duration_ms']}ms)")
         return emit(res, args.as_json, _human, exit_code=0 if res["ok"] else 1)
     if args.cmd == "migrate":
         return emit(run_migrate(root), args.as_json, exit_code=0)

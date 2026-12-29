@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.wld/
+.claude/skills
+target/
+worlds/wld-fast/bin/
+verdicts/*.tmp.json
+.DS_Store

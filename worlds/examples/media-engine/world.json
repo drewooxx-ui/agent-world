@@ -1,27 +1,36 @@
 {
-  "schema_version": "3.0",
-  "world_id": "media-engine",
-  "parent_id": "world-engine",
-  "zone": "B",
-  "tainted_input": false,
   "archetypes": [
     "zone-b-engine"
   ],
+  "children": [],
+  "fails": [
+    "ERR_FRAME_BUDGET_EXCEEDED"
+  ],
   "gravity": {
-    "outcome": "Render timeline frames at interactive speed with zero dropped frames and crisp motion easing.",
+    "ambition_axes": [
+      "speed",
+      "range"
+    ],
     "anti_vision": [
       "Re-rendering unchanged clips on preview edits.",
       "Preview feedback latency above 100 ms."
     ],
+    "outcome": "Render timeline frames at interactive speed with zero dropped frames and crisp motion easing.",
     "references": [
       {
-        "uri": "refs/motion-curve-exemplar.mp4",
-        "role": "exemplar"
+        "role": "exemplar",
+        "uri": "refs/motion-curve-exemplar.mp4"
       }
-    ],
-    "ambition_axes": [
-      "speed",
-      "range"
+    ]
+  },
+  "laws": {
+    "invariants": [
+      {
+        "class": "semantics",
+        "enforcement": "cmd:python laws/bench_render.py",
+        "id": "MED-01",
+        "statement": "Cached RenderFrame preparation completes fast (<= 16 ms) and invalidates on content hash change."
+      }
     ]
   },
   "lexicon_refs": [
@@ -31,48 +40,39 @@
     "fs:read:clips",
     "clock:monotonic"
   ],
-  "provide": {
-    "prod": {
-      "fs:read:clips": "host_fs",
-      "clock:monotonic": "sys_clock"
-    },
-    "test": {
-      "fs:read:clips": "mem_clips",
-      "clock:monotonic": "sim_clock"
-    }
-  },
-  "fails": [
-    "ERR_FRAME_BUDGET_EXCEEDED"
-  ],
-  "seams": {
-    "inputs": [
-      "seams/render_job.schema.json"
-    ],
-    "outputs": [
-      "seams/render_job.schema.json"
-    ],
-    "consumes_worlds": []
-  },
-  "laws": {
-    "invariants": [
-      {
-        "id": "MED-01",
-        "statement": "Cached RenderFrame preparation completes fast (<= 16 ms) and invalidates on content hash change.",
-        "enforcement": "cmd:python laws/bench_render.py",
-        "class": "semantics"
-      }
-    ]
-  },
   "oracle": {
-    "verdict_type": "four_valued",
     "adversarial_breaker": {
       "enabled": true,
       "mandate": "Verify cache invalidation when content changes under the same clip_id."
     },
     "human_taste_gate": {
-      "type": "blind_ab",
-      "prompt": "Compare Candidate A vs Candidate B easing curves on the title card preview."
+      "prompt": "Compare Candidate A vs Candidate B easing curves on the title card preview.",
+      "type": "blind_ab"
+    },
+    "verdict_type": "four_valued"
+  },
+  "parent_id": "world-engine",
+  "provide": {
+    "prod": {
+      "clock:monotonic": "sys_clock",
+      "fs:read:clips": "host_fs"
+    },
+    "test": {
+      "clock:monotonic": "sim_clock",
+      "fs:read:clips": "mem_clips"
     }
   },
-  "children": []
+  "schema_version": "4.0",
+  "seams": {
+    "consumes_worlds": [],
+    "inputs": [
+      "seams/render_job.schema.json"
+    ],
+    "outputs": [
+      "seams/render_job.schema.json"
+    ]
+  },
+  "tainted_input": false,
+  "world_id": "media-engine",
+  "zone": "B"
 }

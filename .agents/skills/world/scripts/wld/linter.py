@@ -161,8 +161,8 @@ def run_full_check(
 
         chain = resolve_inheritance_chain(wid, worlds)
         total_bytes = sum((c["path"] / "AGENTS.md").stat().st_size for c in chain if (c["path"] / "AGENTS.md").exists())
-        if total_bytes > 28000:
-            diagnostics.append(diag("ERR_AGENTS_MD_BUDGET", "ERROR", wid, f"Stacked AGENTS.md chain is {total_bytes} bytes (>28 KiB).", "Trim custom notes or archetype rules."))
+        if total_bytes > 8192:
+            diagnostics.append(diag("ERR_AGENTS_MD_BUDGET", "ERROR", wid, f"Stacked AGENTS.md chain is {total_bytes} bytes (>8 KiB).", "Trim custom notes or archetype rules."))
 
         zone = w.get("zone")
         if zone not in ("A", "B"):

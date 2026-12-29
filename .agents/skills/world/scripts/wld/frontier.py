@@ -5,14 +5,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .core import diag, discover_tasks, discover_worlds, save_json, utc_now
-from .gate import run_gate
+from .gate import get_fail_streak, run_gate
 
 
 def compute_frontier(root: Path, gate_key: Optional[str] = None) -> Dict[str, Any]:
     worlds = discover_worlds(root)
     tasks = discover_tasks(root)
     buckets: Dict[str, List[Dict[str, Any]]] = {
-        "READY": [], "ACTIVE": [], "AWAITING_VERIFY": [], "READY_TO_MERGE": [],
+        "READY": [], "ACTIVE": [], "AWAITING_VERIFY": [], "READY_TO_MERGE": [], "REWRITE_RECOMMENDED": [],
         "ESCALATED": [], "BLOCKED": [], "DONE": [], "CANCELLED": [],
     }
     for tid, tinfo in tasks.items():
@@ -40,7 +40,13 @@ def compute_frontier(root: Path, gate_key: Optional[str] = None) -> Dict[str, An
                 summary["missing_for_merge"] = [e["code"] for e in gate_res["errors"]]
                 buckets["AWAITING_VERIFY"].append(summary)
         elif status == "ACTIVE":
-            buckets["ACTIVE"].append(summary)
+            streak = get_fail_streak(root, tid)
+            if streak >= 3:
+                summary["consecutive_fails"] = streak
+                summary["alert"] = "ERR_PATCH_ENTROPY_LIMIT"
+                buckets["REWRITE_RECOMMENDED"].append(summary)
+            else:
+                buckets["ACTIVE"].append(summary)
         else:
             unmet = [d for d in t.get("depends_on", []) if tasks.get(d, {}).get("data", {}).get("status") != "DONE"]
             if unmet:

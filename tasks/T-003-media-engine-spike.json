@@ -1,12 +1,12 @@
 {
-  "schema_version": "3.0",
-  "task_id": "T-003-media-engine-spike",
-  "world_id": "media-engine",
-  "mode": "SPIKE",
-  "concurrency": "race_ok",
-  "status": "OPEN",
-  "objective": "Verify content-addressed RenderFrame cache executes in <= 16 ms.",
-  "depends_on": [],
   "child_tasks": [],
-  "lease": null
+  "concurrency": "race_ok",
+  "depends_on": [],
+  "lease": null,
+  "mode": "SPIKE",
+  "objective": "Verify content-addressed RenderFrame cache executes in <= 16 ms.",
+  "schema_version": "4.0",
+  "status": "OPEN",
+  "task_id": "T-003-media-engine-spike",
+  "world_id": "media-engine"
 }

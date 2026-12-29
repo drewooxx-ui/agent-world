@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from .archetypes import derive_worlds
 from .audit import audit_world_source
+from .drift import run_drift_check
 from .core import diag, discover_archetypes, discover_tasks, discover_verdicts, discover_worlds, load_json, save_json, utc_now
 from .gate import run_world_laws
 from .linter import run_full_check
@@ -54,7 +55,7 @@ def record_trace(root: Path, task_id: str, component: str, outcome: str, summary
     tdir.mkdir(parents=True, exist_ok=True)
     ts = utc_now().replace(":", "-")
     tfile = tdir / f"{ts}.{component}.json"
-    rec = {"schema_version": "3.0", "task_id": task_id, "component": component, "outcome": outcome, "summary": summary, "artifact_ref": artifact_ref, "recorded_at": utc_now()}
+    rec = {"schema_version": "4.0", "task_id": task_id, "component": component, "outcome": outcome, "summary": summary, "artifact_ref": artifact_ref, "recorded_at": utc_now()}
     save_json(tfile, rec)
     return {"ok": True, "trace_file": str(tfile.relative_to(root)), "trace": rec}
 
@@ -100,7 +101,7 @@ def run_distill(root: Path) -> Dict[str, Any]:
         lanes.append(rec)
 
     reliability_path = root / "memory" / "reliability.json"
-    existing = load_json(reliability_path) if reliability_path.exists() else {"schema_version": "3.0"}
+    existing = load_json(reliability_path) if reliability_path.exists() else {"schema_version": "4.0"}
     existing["updated_at"] = utc_now()
     existing["lanes"] = sorted(lanes, key=lambda x: (-x["pass_rate"], x["cost_per_pass_usd"] or 999.0))
     save_json(reliability_path, existing)
@@ -241,6 +242,7 @@ def run_bakeoff(root: Path, world_id: str, candidate_dirs: List[str]) -> Dict[st
 def run_evolve_check(root: Path, run_tests: bool = True, update_baseline: bool = False) -> Dict[str, Any]:
     t0 = time.perf_counter()
     chk = run_full_check(root, update_cache=False, check_derive=True, run_source_audit=True)
+    drift = run_drift_check(root)
     worlds = discover_worlds(root)
 
     world_law_runs: Dict[str, Any] = {}
@@ -266,7 +268,7 @@ def run_evolve_check(root: Path, run_tests: bool = True, update_baseline: bool =
         unit_ok = proc.returncode == 0
         unit_test_res = {"ok": unit_ok, "exit_code": proc.returncode, "stderr_tail": proc.stderr[-1000:]}
 
-    ok = chk["ok"] and laws_failed == 0 and unit_ok
+    ok = chk["ok"] and drift["ok"] and laws_failed == 0 and unit_ok
     duration_ms = round((time.perf_counter() - t0) * 1000, 2)
 
     baseline_path = root / ".wld" / "evolve_baseline.json"
@@ -281,7 +283,7 @@ def run_evolve_check(root: Path, run_tests: bool = True, update_baseline: bool =
     return {
         "ok": ok and len(regressions) == 0,
         "gate": "ACCEPT_EVOLUTION" if (ok and len(regressions) == 0) else "REJECT_EVOLUTION",
-        "check_ok": chk["ok"], "check_errors": chk["errors"],
+        "check_ok": chk["ok"], "check_errors": chk["errors"], "drift_ok": drift["ok"], "drift_errors": drift["errors"],
         "laws_passed": laws_passed, "laws_failed": laws_failed,
         "unit_tests": unit_test_res, "regressions": regressions,
         "world_laws": world_law_runs, "duration_ms": duration_ms,
@@ -293,8 +295,8 @@ def run_migrate(root: Path) -> Dict[str, Any]:
     for _wid, info in discover_worlds(root).items():
         w = info["data"]
         changed = False
-        if w.get("schema_version") != "3.0":
-            w["schema_version"] = "3.0"
+        if w.get("schema_version") != "4.0":
+            w["schema_version"] = "4.0"
             changed = True
         if "archetypes" not in w:
             w["archetypes"] = []
@@ -307,8 +309,8 @@ def run_migrate(root: Path) -> Dict[str, Any]:
             migrated.append(info["rel_path"] + "/world.json")
     for _tid, tinfo in discover_tasks(root).items():
         t = tinfo["data"]
-        if t.get("schema_version") != "3.0":
-            t["schema_version"] = "3.0"
+        if t.get("schema_version") != "4.0":
+            t["schema_version"] = "4.0"
             save_json(tinfo["file"], t)
             migrated.append(tinfo["rel_path"])
     return {"ok": True, "migrated_files": migrated}

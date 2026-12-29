@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FastHashResult",
+  "type": "object",
+  "required": [
+    "sha256",
+    "duration_ms"
+  ],
+  "properties": {
+    "sha256": {
+      "type": "string",
+      "minLength": 64
+    },
+    "duration_ms": {
+      "type": "number",
+      "minimum": 0
+    }
+  }
+}

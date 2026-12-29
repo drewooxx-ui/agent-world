@@ -3,7 +3,7 @@
 
 - **Lineage:** `world-engine`
 - **Outcome:** Provide a sovereign, self-hosting, cryptographically gated physics kernel for autonomous multi-agent swarms.
-- **Children:** `wld-kernel, billing, media-engine, web-ingestor`
+- **Children:** `wld-kernel, billing, media-engine, web-ingestor, wld-fast`
 
 ## Commands
 - Orient: `wld frontier --json` · `wld check --json` · `wld trust-report --json`
