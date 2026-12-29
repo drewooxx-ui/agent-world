@@ -88,8 +88,11 @@ jobs:
   base-branch-judge:
     runs-on: ubuntu-latest
     steps:
-      - name: Install bubblewrap OS sandbox
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+      - name: Install and verify bubblewrap OS sandbox
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --ro-bind / / --unshare-net --clearenv -- /bin/true
       - name: Checkout repository with full base history
         uses: actions/checkout@v4
         with:
