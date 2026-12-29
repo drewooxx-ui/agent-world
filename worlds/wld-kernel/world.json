@@ -1,0 +1,99 @@
+{
+  "schema_version": "3.0",
+  "world_id": "wld-kernel",
+  "parent_id": "world-engine",
+  "zone": "A",
+  "tainted_input": false,
+  "archetypes": [
+    "meta-kernel"
+  ],
+  "src_paths": [
+    ".agents/skills/world/scripts/wld"
+  ],
+  "gravity": {
+    "outcome": "Guarantee cryptographically sound merge gating, live model-code bisimulation, static AST capability containment, and zero-false-positive semantic checks.",
+    "anti_vision": [
+      "Any transition path permitting merge with missing lockfile, forged verdict, tampered laws, upstream seam drift, or leaked child obligations.",
+      "False-positive prose rules on unambiguous technical invariants."
+    ],
+    "references": [],
+    "ambition_axes": [
+      "depth",
+      "speed"
+    ]
+  },
+  "lexicon_refs": [
+    "World",
+    "Seam",
+    "Verdict"
+  ],
+  "needs": [
+    "fs:readwrite:repo",
+    "exec:law_runner",
+    "clock:utc"
+  ],
+  "provide": {
+    "prod": {
+      "fs:readwrite:repo": "host_git_worktree",
+      "exec:law_runner": "local_subprocess",
+      "clock:utc": "utc_clock"
+    },
+    "test": {
+      "fs:readwrite:repo": "seams/fake_runner.py:IsolatedTempRepo",
+      "exec:law_runner": "seams/fake_runner.py:IsolatedTempRepo",
+      "clock:utc": "utc_clock"
+    }
+  },
+  "fails": [
+    "ERR_UNLOCKED_WORLD",
+    "ERR_LAW_TAMPERED",
+    "ERR_INVALID_VERDICT_SIGNATURE",
+    "ERR_UPSTREAM_SEAM_DRIFT"
+  ],
+  "seams": {
+    "inputs": [
+      "seams/cli-verdict.schema.json"
+    ],
+    "outputs": [
+      "seams/cli-verdict.schema.json"
+    ],
+    "consumes_worlds": []
+  },
+  "laws": {
+    "invariants": [
+      {
+        "id": "KRN-01",
+        "statement": "Task lifecycle state machine never reaches MERGED with missing lockfile, tampered laws, invalid HMAC, stale upstream seam, self-verification, or open child obligations.",
+        "enforcement": "model_check:laws/lifecycle.fsm.json",
+        "class": "state_machine"
+      },
+      {
+        "id": "KRN-02",
+        "statement": "Semantic precision linter rejects forbidden synonyms and unquantified weasels across 500 randomized cases while accepting quantified thresholds.",
+        "enforcement": "property_test:python laws/prop_kernel_invariants.py --cases 500",
+        "class": "semantics"
+      },
+      {
+        "id": "F-001",
+        "statement": "Clear technical invariants exceeding 25 words, using passive constructions, or containing quantified performance terms pass wld check with zero false positives.",
+        "enforcement": "fault:python laws/faults/f-001-no-false-positive-prose.py",
+        "class": "fault"
+      },
+      {
+        "id": "F-002",
+        "statement": "Deleting a World lockfile or forging an unsigned verifier Verdict JSON always causes wld gate to return REJECT.",
+        "enforcement": "fault:python laws/faults/f-002-no-lock-delete-or-forgery.py",
+        "class": "fault"
+      }
+    ]
+  },
+  "oracle": {
+    "verdict_type": "four_valued",
+    "adversarial_breaker": {
+      "enabled": true,
+      "mandate": "Attempt lock deletion, HMAC forgery, and AST audit evasion."
+    },
+    "human_taste_gate": null
+  },
+  "children": []
+}

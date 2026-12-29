@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KernelVerdictOutput",
+  "type": "object",
+  "required": [
+    "ok",
+    "verdict",
+    "artifact_sha"
+  ],
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "verdict": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "INCONCLUSIVE",
+        "ESCALATE"
+      ]
+    },
+    "artifact_sha": {
+      "type": "string",
+      "minLength": 64
+    }
+  }
+}

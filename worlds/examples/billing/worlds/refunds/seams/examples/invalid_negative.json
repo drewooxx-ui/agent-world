@@ -1,0 +1,6 @@
+{
+  "order_id": "ord-100",
+  "idempotency_key": "idem-bad",
+  "amount_cents": -50,
+  "net_paid_cents": 8000
+}

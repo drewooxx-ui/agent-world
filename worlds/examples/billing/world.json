@@ -1,0 +1,66 @@
+{
+  "schema_version": "3.0",
+  "world_id": "billing",
+  "parent_id": "world-engine",
+  "zone": "A",
+  "tainted_input": false,
+  "archetypes": [],
+  "gravity": {
+    "outcome": "Guarantee zero-drift financial accounting across orders and refunds.",
+    "anti_vision": [
+      "Floating-point rounding drift in currency ledgers."
+    ],
+    "references": [],
+    "ambition_axes": [
+      "depth"
+    ]
+  },
+  "lexicon_refs": [
+    "NetPaidAmount",
+    "RefundLedger"
+  ],
+  "needs": [
+    "db:read:orders"
+  ],
+  "provide": {
+    "prod": {
+      "db:read:orders": "postgres_orders_ro"
+    },
+    "test": {
+      "db:read:orders": "mem_orders_store"
+    }
+  },
+  "fails": [
+    "ERR_ORDER_NOT_FOUND"
+  ],
+  "seams": {
+    "inputs": [
+      "seams/billing-api.schema.json"
+    ],
+    "outputs": [
+      "seams/billing-api.schema.json"
+    ],
+    "consumes_worlds": []
+  },
+  "laws": {
+    "invariants": [
+      {
+        "id": "BIL-01",
+        "statement": "Billing API seam schema enforces non-negative integer cents for NetPaidAmount.",
+        "enforcement": "cmd:python laws/check_billing_seams.py",
+        "class": "semantics"
+      }
+    ]
+  },
+  "oracle": {
+    "verdict_type": "four_valued",
+    "adversarial_breaker": {
+      "enabled": true,
+      "mandate": "Reject floats and negative cents."
+    },
+    "human_taste_gate": null
+  },
+  "children": [
+    "billing.refunds"
+  ]
+}

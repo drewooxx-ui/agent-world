@@ -1,0 +1,86 @@
+{
+  "name": "RefundSettlementLiveBisimulationFSM",
+  "max_states": 10000,
+  "binding": {
+    "module": "laws/fsm_binding.py",
+    "factory": "create_sut",
+    "observe_keys": [
+      "status",
+      "net_paid",
+      "refunded",
+      "gateway_calls",
+      "k1_used",
+      "k2_used"
+    ]
+  },
+  "initial_state": {
+    "status": "IDLE",
+    "net_paid": 100,
+    "refunded": 0,
+    "gateway_calls": 0,
+    "k1_used": false,
+    "k2_used": false
+  },
+  "actions": [
+    {
+      "name": "settle_40_key1",
+      "guard": "(not k1_used) and (refunded + 40 <= net_paid)",
+      "updates": {
+        "status": "'SETTLED'",
+        "refunded": "refunded + 40",
+        "gateway_calls": "gateway_calls + 1",
+        "k1_used": "True"
+      }
+    },
+    {
+      "name": "settle_40_key2",
+      "guard": "(not k2_used) and (refunded + 40 <= net_paid)",
+      "updates": {
+        "status": "'SETTLED'",
+        "refunded": "refunded + 40",
+        "gateway_calls": "gateway_calls + 1",
+        "k2_used": "True"
+      }
+    },
+    {
+      "name": "replay_key1",
+      "guard": "k1_used",
+      "updates": {
+        "status": "'IDEMPOTENT_REPLAY'"
+      }
+    },
+    {
+      "name": "attempt_over_refund_50",
+      "guard": "(refunded + 50) > net_paid",
+      "updates": {
+        "status": "'REJECTED'"
+      }
+    },
+    {
+      "name": "attempt_negative_refund",
+      "guard": "True",
+      "updates": {
+        "status": "'REJECTED'"
+      }
+    }
+  ],
+  "invariants": [
+    {
+      "id": "FSM-INV-01",
+      "description": "Refunded stays within [0, net_paid]",
+      "expr": "0 <= refunded <= net_paid"
+    },
+    {
+      "id": "FSM-INV-02",
+      "description": "Gateway calls strictly equal settled refund steps",
+      "expr": "gateway_calls * 40 == refunded"
+    }
+  ],
+  "forbidden_states": [
+    {
+      "id": "FSM-FORB-01",
+      "description": "Over-refund or double payout",
+      "expr": "refunded > net_paid or gateway_calls > 2"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": "3.0",
+  "archetype_id": "zone-b-engine",
+  "description": "High-speed disposable computation engine (media, simulation, parsing, local tools).",
+  "default_zone": "B",
+  "force_tainted_input": false,
+  "required_law_classes": [
+    "semantics"
+  ],
+  "orientation_rules": [
+    "Code is disposable; `seams/` and `laws/` are immortal. Run `wld bakeoff` across competing candidates instead of patching spaghetti.",
+    "Once Gear-1 passes, launch Gear-2 `HILL_CLIMB` targeting 10x end-to-end latency/size reductions against frozen baselines."
+  ],
+  "anti_vision_defaults": [
+    "Accepting marginal patches when structural caching, reuse, or deletion unlocks a step-change."
+  ]
+}

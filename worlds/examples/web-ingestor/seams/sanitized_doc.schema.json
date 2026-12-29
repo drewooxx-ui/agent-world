@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SanitizedDocument",
+  "type": "object",
+  "required": [
+    "url",
+    "plain_text",
+    "stripped_directives"
+  ],
+  "properties": {
+    "url": {
+      "type": "string"
+    },
+    "plain_text": {
+      "type": "string"
+    },
+    "stripped_directives": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

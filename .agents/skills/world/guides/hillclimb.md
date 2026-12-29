@@ -1,0 +1,2 @@
+# Guide: Gear-2 Ambitious Hill-Climbing
+After Gear-1 passes, launch `mode: "HILL_CLIMB"` against locked baselines across Speed, Altitude, Depth, and Range. Use `wld bakeoff` to compare architectural rewrites empirically against frozen `laws/`.

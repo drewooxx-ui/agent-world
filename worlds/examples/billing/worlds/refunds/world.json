@@ -1,0 +1,105 @@
+{
+  "schema_version": "3.0",
+  "world_id": "billing.refunds",
+  "parent_id": "billing",
+  "zone": "A",
+  "tainted_input": false,
+  "archetypes": [
+    "zone-a-stateful"
+  ],
+  "gravity": {
+    "outcome": "Settle partial and full refunds with zero over-refunds and idempotent retry safety.",
+    "anti_vision": [
+      "Refunding against pre-discount list price instead of NetPaidAmount.",
+      "Double-settling a refund on duplicate idempotency key."
+    ],
+    "references": [],
+    "ambition_axes": [
+      "depth",
+      "speed"
+    ]
+  },
+  "lexicon_refs": [
+    "NetPaidAmount",
+    "RefundLedger",
+    "SettlementState"
+  ],
+  "needs": [
+    "gateway:refunds",
+    "db:write:refund_ledger"
+  ],
+  "provide": {
+    "prod": {
+      "gateway:refunds": "stripe_refunds",
+      "db:write:refund_ledger": "postgres_refund_ledger"
+    },
+    "test": {
+      "gateway:refunds": "seams/fake_gateway.py:FakeRefundGateway",
+      "db:write:refund_ledger": "seams/fake_gateway.py:InMemoryRefundLedger"
+    }
+  },
+  "fails": [
+    "ERR_OVER_REFUND",
+    "ERR_NON_POSITIVE_AMOUNT",
+    "ERR_DUPLICATE_SETTLEMENT"
+  ],
+  "seams": {
+    "inputs": [
+      "seams/refund_request.schema.json"
+    ],
+    "outputs": [
+      "seams/refund_result.schema.json"
+    ],
+    "consumes_worlds": [
+      "billing"
+    ],
+    "bindings": [
+      {
+        "provider": "billing",
+        "provider_output": "seams/billing-api.schema.json",
+        "consumer_input": "seams/refund_request.schema.json",
+        "field_map": {
+          "order_id": "order_id",
+          "net_paid_cents": "net_paid_cents"
+        }
+      }
+    ],
+    "fixtures": [
+      {
+        "schema": "seams/refund_request.schema.json",
+        "data": "seams/examples/valid_request.json",
+        "expect_valid": true
+      },
+      {
+        "schema": "seams/refund_request.schema.json",
+        "data": "seams/examples/invalid_negative.json",
+        "expect_valid": false
+      }
+    ]
+  },
+  "laws": {
+    "invariants": [
+      {
+        "id": "REF-01",
+        "statement": "Cumulative RefundLedger payouts never exceed NetPaidAmount across 1000 randomized sequences of retries and partial refunds.",
+        "enforcement": "property_test:python laws/prop_refund_cap.py --cases 1000",
+        "class": "semantics"
+      },
+      {
+        "id": "REF-02",
+        "statement": "Live src/refunds.py implementation is bisimilar to RefundSettlementFSM across every reachable transition sequence.",
+        "enforcement": "model_check:laws/refund_fsm.fsm.json",
+        "class": "state_machine"
+      }
+    ]
+  },
+  "oracle": {
+    "verdict_type": "four_valued",
+    "adversarial_breaker": {
+      "enabled": true,
+      "mandate": "Attack discounted orders, negative amounts, and duplicate-key replays."
+    },
+    "human_taste_gate": null
+  },
+  "children": []
+}

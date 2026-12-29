@@ -1,0 +1,12 @@
+{
+  "schema_version": "3.0",
+  "task_id": "T-001-kernel-self-verify",
+  "world_id": "wld-kernel",
+  "mode": "BUILD",
+  "concurrency": "mut",
+  "status": "OPEN",
+  "objective": "Prove wld-kernel lifecycle state machine, semantic fuzzer, and F-001/F-002 security faults pass with 0 errors.",
+  "depends_on": [],
+  "child_tasks": [],
+  "lease": null
+}

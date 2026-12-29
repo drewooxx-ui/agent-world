@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RefundResult",
+  "type": "object",
+  "required": [
+    "state",
+    "settled_cents",
+    "remaining_cents"
+  ],
+  "properties": {
+    "state": {
+      "enum": [
+        "SETTLED",
+        "REJECTED",
+        "IDEMPOTENT_REPLAY"
+      ]
+    },
+    "settled_cents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "remaining_cents": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

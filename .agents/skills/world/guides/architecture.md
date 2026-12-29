@@ -1,0 +1,4 @@
+# Guide: Fractal Worlds, Zones, Seams & Upstream Invalidation
+- **Worlds:** Recursive directories (`world.json`, derived `AGENTS.md`, `seams/`, `laws/`, `src/`) in Zone A (audited core) or Zone B (disposable engines).
+- **Structural Seam Bindings (`seams.bindings[]`):** Declare provider->consumer field mappings. `wld check` verifies field presence, type compatibility, requiredness, and numeric minimums mechanically.
+- **Upstream Ripple Protection:** Every verdict embeds `upstream_seams_sha`. If an upstream consumed World mutates its Seam, `wld gate` rejects downstream stale verdicts with `ERR_UPSTREAM_SEAM_DRIFT`.

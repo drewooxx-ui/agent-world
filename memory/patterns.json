@@ -1,0 +1,12 @@
+{
+  "schema_version": "3.0",
+  "patterns": [
+    {
+      "id": "PAT-001",
+      "domain": "zone-a-stateful",
+      "works_when": "Ledger uses minor-unit integers and live-bound FSM guards prevent duplicate settlement.",
+      "breaks_when": "Float math or non-idempotent gateway retries bypass state checks.",
+      "handle_type": "idempotency_key"
+    }
+  ]
+}

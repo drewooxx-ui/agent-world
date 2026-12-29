@@ -1,0 +1,17 @@
+{
+  "schema_version": "3.0",
+  "task_id": "T-004-media-engine-hillclimb",
+  "world_id": "media-engine",
+  "mode": "HILL_CLIMB",
+  "concurrency": "mut",
+  "status": "OPEN",
+  "objective": "Reduce end-to-end 55-clip RenderFrame batch latency by 10x.",
+  "depends_on": [
+    "T-003-media-engine-spike"
+  ],
+  "child_tasks": [],
+  "baseline_metrics": {
+    "batch_55_clips_ms": 42487
+  },
+  "lease": null
+}

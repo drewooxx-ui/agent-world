@@ -1,0 +1,2 @@
+# Guide: Bottleneck Spikes & `race_ok` Swarms
+For unknown seams, set `mode: "SPIKE"` and `concurrency: "race_ok"`. Spawn parallel probes (`world-spike`), freeze the winning Seam, consume `DONE` on winner, consume `CANCELLED` on siblings (zero leaked linear obligations), and record the pattern in `memory/patterns.json`.
