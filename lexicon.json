@@ -1,0 +1,78 @@
+{
+  "schema_version": "3.0",
+  "canonical_terms": {
+    "World": {
+      "definition": "Bounded autonomous subsystem with frozen seams, audited capabilities, and executable laws.",
+      "forbidden_synonyms": [
+        "misc_folder",
+        "code_blob"
+      ]
+    },
+    "Seam": {
+      "definition": "Frozen input/output schema contract connecting adjacent Worlds.",
+      "forbidden_synonyms": [
+        "loose_glue",
+        "ad_hoc_interface"
+      ]
+    },
+    "Verdict": {
+      "definition": "Signed four-valued verification record (PASS, FAIL, INCONCLUSIVE, ESCALATE).",
+      "forbidden_synonyms": [
+        "vibe_check",
+        "self_grade"
+      ]
+    },
+    "NetPaidAmount": {
+      "definition": "Total minor currency units captured from customer minus discounts.",
+      "forbidden_synonyms": [
+        "list_price",
+        "order_total",
+        "gross_amount",
+        "sticker_price"
+      ]
+    },
+    "RefundLedger": {
+      "definition": "Append-only record of settled refund minor currency units for an order.",
+      "forbidden_synonyms": [
+        "refund_log",
+        "payout_sheet",
+        "credit_notes"
+      ]
+    },
+    "RenderFrame": {
+      "definition": "Single output frame buffer emitted by the media engine pipeline.",
+      "forbidden_synonyms": [
+        "video_pic",
+        "output_shot"
+      ]
+    },
+    "SettlementState": {
+      "definition": "Discrete finite state of a refund request: IDLE, PENDING, SETTLED, or REJECTED.",
+      "forbidden_synonyms": [
+        "payment_status_vibe",
+        "payout_phase"
+      ]
+    },
+    "SanitizedDocument": {
+      "definition": "Schema-validated data-only record stripped of active instructions from untrusted input.",
+      "forbidden_synonyms": [
+        "raw_html_dump",
+        "untrusted_prompt"
+      ]
+    }
+  },
+  "banned_vague_tokens": [
+    "gracefully",
+    "properly",
+    "cleanly",
+    "smoothly",
+    "naturally",
+    "smart",
+    "seamlessly",
+    "robust",
+    "fast",
+    "intuitive",
+    "appropriate",
+    "easily"
+  ]
+}

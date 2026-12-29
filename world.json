@@ -1,0 +1,62 @@
+{
+  "schema_version": "3.0",
+  "world_id": "world-engine",
+  "parent_id": null,
+  "zone": "A",
+  "tainted_input": false,
+  "archetypes": [],
+  "gravity": {
+    "outcome": "Provide a sovereign, self-hosting, cryptographically gated physics kernel for autonomous multi-agent swarms.",
+    "anti_vision": [
+      "Merging self-graded, forged, unlocked, or law-tampered AI work.",
+      "Paper-only models or capabilities that diverge from actual source code.",
+      "Low-ROI prose policing that wastes agent tokens without catching semantic bugs."
+    ],
+    "references": [],
+    "ambition_axes": [
+      "altitude",
+      "depth",
+      "speed",
+      "range"
+    ]
+  },
+  "lexicon_refs": [
+    "World",
+    "Seam",
+    "Verdict"
+  ],
+  "needs": [],
+  "provide": {
+    "prod": {},
+    "test": {}
+  },
+  "fails": [
+    "ERR_UNLOCKED_WORLD",
+    "ERR_INVALID_LOCK_SIGNATURE",
+    "ERR_INVALID_VERDICT_SIGNATURE",
+    "ERR_UPSTREAM_SEAM_DRIFT",
+    "ERR_TAINT_VIOLATION"
+  ],
+  "seams": {
+    "inputs": [],
+    "outputs": [],
+    "consumes_worlds": []
+  },
+  "laws": {
+    "invariants": []
+  },
+  "oracle": {
+    "verdict_type": "four_valued",
+    "adversarial_breaker": {
+      "enabled": true,
+      "mandate": "Attempt lock deletion, verdict forgery, AST effect escape, and upstream seam drift bypasses."
+    },
+    "human_taste_gate": null
+  },
+  "children": [
+    "wld-kernel",
+    "billing",
+    "media-engine",
+    "web-ingestor"
+  ]
+}
